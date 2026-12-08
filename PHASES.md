@@ -11,10 +11,10 @@ Build in order. Rules and formulas live in `AGENTS.md`.
 **Gate:** the *installed* app streams 5 lines and opens a test DB; 50 rapid position changes cause no hang or stale lines; a bad FEN shows an error and analysis still works.
 
 ## 2. Board
-- [ ] Move tree: branch, promote, delete (tested)
-- [ ] Board: drag/click, promotion, flip (F), arrow keys; arrows (green best, blue played, amber/red 2–5); badge on destination square, top right
-- [ ] Animated eval bar (`+2.1` / `M4`); two-column move list with collapsible variations
-- [ ] Sounds (move, capture, check, castle, promote, end) and mute
+- [x] Move tree: branch, promote, delete (tested)
+- [x] Board: drag/click, promotion, flip (F), arrow keys; arrows (green best, blue played, amber/red 2–5); badge on destination square, top right
+- [x] Animated eval bar (`+2.1` / `M4`); two-column move list with collapsible variations
+- [x] Sounds (move, capture, check, castle, promote, end) and mute
 
 **Gate:** play, branch, flip and navigate a 3-deep variation with bar and arrows in sync.
 

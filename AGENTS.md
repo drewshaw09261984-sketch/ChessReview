@@ -9,7 +9,7 @@ Offline-first desktop game review: Stockfish analysis, Top 5 lines, 10-label mov
 - If this spec looks wrong or ambiguous, say so. Don't guess.
 
 ## Stack
-Electron, React + TS + Vite, Tailwind + Lucide (dark `#302e2b` / `#262421`), `chess.js`, `react-chessboard`, `better-sqlite3`, `recharts`, Vitest, electron-builder, Stockfish 19 (child process, UCI).
+Electron, React + TS + Vite, Tailwind + Lucide (sci-fi tactical HUD: `#060911` void, frosted dark-glass panels with `#00f0ff` cyan edge lighting; flat 2D board), `chess.js`, `react-chessboard`, `framer-motion`, `better-sqlite3`, `recharts`, Vitest, electron-builder, Stockfish 19 (child process, UCI).
 
 ## Layout
 ```text
@@ -26,7 +26,7 @@ interface Line { multipv: number; depth: number; nodes: number; score: Score; pv
 type TerminalOutcome = 'checkmate' | 'stalemate' | 'draw';
 // When outcome is 'checkmate', score is { mate: 0 } and winner ('w' | 'b') resolves White Win% (100 vs 0).
 interface MoveNode { id: string; parentId: string | null; uci: string; san: string; fen: string;
-  children: MoveNode[] }                           // children[0] = main line
+  classification?: MoveClass; children: MoveNode[] } // children[0] = main line
 ```
 
 ## Engine

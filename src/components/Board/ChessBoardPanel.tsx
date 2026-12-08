@@ -1,0 +1,464 @@
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { Chess, type Square } from 'chess.js';
+import { Chessboard, type ChessboardOptions } from 'react-chessboard';
+import {
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  FlipVertical2,
+  RotateCcw,
+  Volume2,
+  VolumeX
+} from 'lucide-react';
+import {
+  computeBoardArrows,
+  computeDestinationBadge,
+  computeEvalBarState,
+  computeLastMoveSquares
+} from '../../../shared/boardSync';
+import type { AnalysisSnapshot, MoveNode } from '../../../shared/types';
+import { EvalBar } from './EvalBar';
+import { MoveBadge } from './MoveBadge';
+import { PromotionModal, type PromotionPiece } from './PromotionModal';
+
+interface PendingPromotion {
+  from: string;
+  to: string;
+  color: 'w' | 'b';
+}
+
+interface ChessBoardPanelProps {
+  fen: string;
+  historyUci: string[];
+  currentNode: MoveNode;
+  analysis: AnalysisSnapshot | null;
+  expectedRequestId: number;
+  orientation: 'white' | 'black';
+  showArrows: boolean;
+  muted: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onPlayMove: (move: { from: string; to: string; promotion?: string }) => boolean;
+  onFlip: () => void;
+  onToggleArrows: () => void;
+  onToggleMute: () => void;
+  onGoStart: () => void;
+  onGoBack: () => void;
+  onGoForward: () => void;
+  onGoEnd: () => void;
+  onResetBoard: () => void;
+}
+
+export function ChessBoardPanel({
+  fen,
+  historyUci,
+  currentNode,
+  analysis,
+  expectedRequestId,
+  orientation,
+  showArrows,
+  muted,
+  canGoBack,
+  canGoForward,
+  onPlayMove,
+  onFlip,
+  onToggleArrows,
+  onToggleMute,
+  onGoStart,
+  onGoBack,
+  onGoForward,
+  onGoEnd,
+  onResetBoard
+}: ChessBoardPanelProps) {
+  const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+
+  useEffect(() => {
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+  }, [fen]);
+
+  const chess = useMemo(() => new Chess(fen), [fen]);
+
+  const legalTargetsByFrom = useMemo(() => {
+    const map = new Map<string, Array<{ to: string; isCapture: boolean; isPromotion: boolean }>>();
+    for (const m of chess.moves({ verbose: true })) {
+      const list = map.get(m.from) ?? [];
+      list.push({
+        to: m.to,
+        isCapture: m.isCapture(),
+        isPromotion: Boolean(m.promotion)
+      });
+      map.set(m.from, list);
+    }
+    return map;
+  }, [chess]);
+
+  const arrows = useMemo(
+    () =>
+      computeBoardArrows({
+        currentNode,
+        analysis,
+        expectedRequestId,
+        expectedMoves: historyUci,
+        showArrows
+      }),
+    [currentNode, analysis, expectedRequestId, historyUci, showArrows]
+  );
+
+  const evalState = useMemo(
+    () =>
+      computeEvalBarState({
+        analysis,
+        expectedRequestId,
+        expectedMoves: historyUci
+      }),
+    [analysis, expectedRequestId, historyUci]
+  );
+
+  const destinationBadge = useMemo(() => computeDestinationBadge(currentNode), [currentNode]);
+  const lastMoveSquares = useMemo(() => computeLastMoveSquares(currentNode), [currentNode]);
+
+  const tryMoveOrPromptPromotion = useCallback(
+    (from: string, to: string): boolean => {
+      const targets = legalTargetsByFrom.get(from);
+      if (!targets) return false;
+      const matching = targets.filter((t) => t.to === to);
+      if (matching.length === 0) return false;
+
+      if (matching.some((t) => t.isPromotion)) {
+        setPendingPromotion({ from, to, color: chess.turn() });
+        setSelectedSquare(null);
+        return false;
+      }
+
+      const ok = onPlayMove({ from, to });
+      if (ok) {
+        setSelectedSquare(null);
+      }
+      return ok;
+    },
+    [chess, legalTargetsByFrom, onPlayMove]
+  );
+
+  const handlePieceDrop = useCallback<NonNullable<ChessboardOptions['onPieceDrop']>>(
+    ({ sourceSquare, targetSquare }) => {
+      if (!targetSquare || sourceSquare === targetSquare) return false;
+      return tryMoveOrPromptPromotion(sourceSquare, targetSquare);
+    },
+    [tryMoveOrPromptPromotion]
+  );
+
+  const handleSquareClick = useCallback<NonNullable<ChessboardOptions['onSquareClick']>>(
+    ({ square }) => {
+      if (selectedSquare && selectedSquare !== square) {
+        const moved = tryMoveOrPromptPromotion(selectedSquare, square);
+        if (moved || pendingPromotion) return;
+      }
+
+      if (selectedSquare === square) {
+        setSelectedSquare(null);
+        return;
+      }
+
+      const piece = chess.get(square as Square);
+      if (piece && piece.color === chess.turn() && (legalTargetsByFrom.get(square)?.length ?? 0) > 0) {
+        setSelectedSquare(square);
+      } else {
+        setSelectedSquare(null);
+      }
+    },
+    [chess, legalTargetsByFrom, pendingPromotion, selectedSquare, tryMoveOrPromptPromotion]
+  );
+
+  const squareStyles = useMemo(() => {
+    const styles: Record<string, CSSProperties> = {};
+
+    if (lastMoveSquares) {
+      styles[lastMoveSquares.from] = {
+        backgroundColor: 'rgba(0, 240, 255, 0.16)'
+      };
+      styles[lastMoveSquares.to] = {
+        backgroundColor: 'rgba(0, 240, 255, 0.24)'
+      };
+    }
+
+    if (chess.inCheck()) {
+      const kingSq = chess.findPiece({ type: 'k', color: chess.turn() })[0];
+      if (kingSq) {
+        styles[kingSq] = {
+          ...styles[kingSq],
+          background:
+            'radial-gradient(circle, rgba(239,68,68,0.85) 0%, rgba(239,68,68,0.35) 58%, transparent 74%)'
+        };
+      }
+    }
+
+    if (selectedSquare) {
+      styles[selectedSquare] = {
+        ...styles[selectedSquare],
+        backgroundColor: 'rgba(0, 240, 255, 0.32)',
+        boxShadow: 'inset 0 0 0 2px rgba(0, 240, 255, 0.7)'
+      };
+
+      const targets = legalTargetsByFrom.get(selectedSquare) ?? [];
+      for (const t of targets) {
+        styles[t.to] = {
+          ...styles[t.to],
+          background: t.isCapture
+            ? 'radial-gradient(circle, transparent 58%, rgba(0, 240, 255, 0.72) 62%, transparent 72%)'
+            : 'radial-gradient(circle, rgba(0, 240, 255, 0.72) 21%, transparent 25%)'
+        };
+      }
+    }
+
+    return styles;
+  }, [chess, lastMoveSquares, legalTargetsByFrom, selectedSquare]);
+
+  const squareRenderer = useCallback<NonNullable<ChessboardOptions['squareRenderer']>>(
+    ({ square, children }) => {
+      const style = squareStyles[square];
+      const hasBadge = destinationBadge?.square === square;
+      return (
+        <div
+          data-square-id={square}
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: '100%',
+            ...style
+          }}
+        >
+          {children}
+          {hasBadge && destinationBadge ? (
+            <MoveBadge classification={destinationBadge.classification} />
+          ) : null}
+        </div>
+      );
+    },
+    [destinationBadge, squareStyles]
+  );
+
+  const boardOptions = useMemo<ChessboardOptions>(
+    () => ({
+      id: 'tactical-board',
+      position: fen,
+      boardOrientation: orientation,
+      showNotation: true,
+      animationDurationInMs: 160,
+      showAnimations: true,
+      allowDragging: true,
+      allowDrawingArrows: true,
+      clearArrowsOnPositionChange: false,
+      arrows: arrows.map((a) => ({
+        startSquare: a.startSquare,
+        endSquare: a.endSquare,
+        color: a.color
+      })),
+      squareStyles,
+      squareRenderer,
+      boardStyle: {
+        borderRadius: '6px',
+        boxShadow: 'inset 0 0 0 1px rgba(0, 240, 255, 0.35)'
+      },
+      lightSquareStyle: {
+        backgroundColor: '#7b8fa8'
+      },
+      darkSquareStyle: {
+        backgroundColor: '#253247'
+      },
+      dropSquareStyle: {
+        boxShadow: 'inset 0 0 0 3px rgba(0, 240, 255, 0.85)'
+      },
+      lightSquareNotationStyle: {
+        color: '#0f172a',
+        fontWeight: 700,
+        fontSize: '10px'
+      },
+      darkSquareNotationStyle: {
+        color: '#94a3b8',
+        fontWeight: 700,
+        fontSize: '10px'
+      },
+      onPieceDrop: handlePieceDrop,
+      onSquareClick: handleSquareClick
+    }),
+    [arrows, fen, handlePieceDrop, handleSquareClick, orientation, squareRenderer, squareStyles]
+  );
+
+  const handleSelectPromotion = useCallback(
+    (piece: PromotionPiece) => {
+      if (!pendingPromotion) return;
+      onPlayMove({
+        from: pendingPromotion.from,
+        to: pendingPromotion.to,
+        promotion: piece
+      });
+      setPendingPromotion(null);
+    },
+    [onPlayMove, pendingPromotion]
+  );
+
+  return (
+    <div
+      data-testid="board-hud"
+      data-board-orientation={orientation}
+      data-arrow-count={arrows.length}
+      data-arrow-roles={arrows.map((a) => `${a.role}:${a.startSquare}->${a.endSquare}`).join(',')}
+      data-badge-square={destinationBadge?.square ?? ''}
+      data-badge-class={destinationBadge?.classification ?? ''}
+      className="flex flex-col gap-3"
+    >
+      {/* Mechanical-arm / beveled-glass outer tactical clamp */}
+      <div className="relative rounded-2xl border border-cyan-400/30 bg-[#0b1222]/85 p-3 shadow-[0_0_32px_rgba(0,240,255,0.1)] backdrop-blur-md">
+        {/* Articulated corner clamps */}
+        <span className="pointer-events-none absolute top-1.5 left-1.5 h-3 w-3 rounded-tl border-t-2 border-l-2 border-cyan-400" />
+        <span className="pointer-events-none absolute top-1.5 right-1.5 h-3 w-3 rounded-tr border-t-2 border-r-2 border-cyan-400" />
+        <span className="pointer-events-none absolute bottom-1.5 left-1.5 h-3 w-3 rounded-bl border-b-2 border-l-2 border-cyan-400" />
+        <span className="pointer-events-none absolute right-1.5 bottom-1.5 h-3 w-3 rounded-br border-r-2 border-b-2 border-cyan-400" />
+
+        {/* Metallic side arm indicators */}
+        <div className="mb-2 flex items-center justify-between px-1 text-[10px] font-semibold tracking-widest text-cyan-300/80 uppercase">
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#00f0ff]" />
+            <span>TACTICAL GRID // FLAT-2D</span>
+          </div>
+          <span className="font-mono text-zinc-400">
+            POV: {orientation.toUpperCase()} • {chess.turn() === 'w' ? 'WHITE TO MOVE' : 'BLACK TO MOVE'}
+          </span>
+        </div>
+
+        {/* EvalBar + Flat 2D Chessboard */}
+        <div className="flex items-stretch justify-center gap-3">
+          <div className="h-[min(64vw,520px)] max-h-[520px] min-h-[320px]">
+            <EvalBar evalState={evalState} orientation={orientation} />
+          </div>
+
+          <div className="relative aspect-square w-[min(64vw,520px)] max-w-[520px] min-w-[320px] overflow-hidden rounded-lg border border-cyan-500/35 bg-[#060911] p-1">
+            <Chessboard options={boardOptions} />
+            {pendingPromotion && (
+              <PromotionModal
+                color={pendingPromotion.color}
+                onSelect={handleSelectPromotion}
+                onCancel={() => setPendingPromotion(null)}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Arrow legend */}
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-400">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              Best
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-sky-400" />
+              Played
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              Lines 2–5
+            </span>
+          </div>
+          <span className="font-mono text-[10px] text-cyan-300/75">
+            Keys: ←/→ Ply • ↑/↓ Variation • F Flip
+          </span>
+        </div>
+      </div>
+
+      {/* Tactical Transport Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/25 bg-[#0b1222]/85 px-3 py-2 backdrop-blur-md">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            title="Start (Home)"
+            disabled={!canGoBack}
+            onClick={onGoStart}
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+          >
+            <ChevronFirst className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            title="Previous move (Left Arrow)"
+            disabled={!canGoBack}
+            onClick={onGoBack}
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            title="Next move (Right Arrow)"
+            disabled={!canGoForward}
+            onClick={onGoForward}
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            title="End of line (End)"
+            disabled={!canGoForward}
+            onClick={onGoEnd}
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+          >
+            <ChevronLast className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            title="Flip board (F)"
+            onClick={onFlip}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-[#060911]/80 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10"
+          >
+            <FlipVertical2 className="h-3.5 w-3.5" />
+            Flip
+          </button>
+          <button
+            type="button"
+            title="Toggle engine arrows"
+            onClick={onToggleArrows}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              showArrows
+                ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200'
+                : 'border-white/10 bg-[#060911]/80 text-zinc-400'
+            }`}
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+            Arrows
+          </button>
+          <button
+            type="button"
+            title={muted ? 'Unmute sounds' : 'Mute sounds'}
+            onClick={onToggleMute}
+            aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              muted
+                ? 'border-rose-400/35 bg-rose-950/40 text-rose-200'
+                : 'border-cyan-400/25 bg-[#060911]/80 text-cyan-200 hover:border-cyan-300'
+            }`}
+          >
+            {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            {muted ? 'Muted' : 'Audio'}
+          </button>
+          <button
+            type="button"
+            title="Reset to starting position"
+            onClick={onResetBoard}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#060911]/80 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-amber-400/40 hover:text-amber-200"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -43,3 +43,23 @@ export function formatScore(score: Score, terminal?: TerminalState | null): stri
   const sign = pawns > 0 ? '+' : '';
   return `${sign}${pawns.toFixed(2)}`;
 }
+
+export function formatEvalBarLabel(score: Score, terminal?: TerminalState | null): string {
+  if (terminal) {
+    if (terminal.outcome === 'checkmate') {
+      return terminal.winner === 'w' ? '1-0' : '0-1';
+    }
+    return '0.0';
+  }
+
+  if ('mate' in score) {
+    if (score.mate > 0) return `M${score.mate}`;
+    if (score.mate < 0) return `-M${Math.abs(score.mate)}`;
+    return 'M0';
+  }
+
+  const pawns = score.cp / 100;
+  if (Math.abs(pawns) < 0.05) return '0.0';
+  const sign = pawns > 0 ? '+' : '';
+  return `${sign}${pawns.toFixed(1)}`;
+}

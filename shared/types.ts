@@ -15,12 +15,117 @@ export interface TerminalState {
   winner: 'w' | 'b' | null;
 }
 
+export type MoveClass =
+  | 'book'
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'excellent'
+  | 'good'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'miss'
+  | 'blunder';
+
+export interface MoveClassMeta {
+  id: MoveClass;
+  label: string;
+  symbol: string;
+  color: string;
+  bgColor: string;
+  borderColor: string;
+}
+
+export const MOVE_CLASS_META: Record<MoveClass, MoveClassMeta> = {
+  book: {
+    id: 'book',
+    label: 'Book',
+    symbol: '📖',
+    color: '#fde68a',
+    bgColor: '#78532a',
+    borderColor: '#d9a05b'
+  },
+  brilliant: {
+    id: 'brilliant',
+    label: 'Brilliant',
+    symbol: '!!',
+    color: '#06141b',
+    bgColor: '#22d3ee',
+    borderColor: '#67e8f9'
+  },
+  great: {
+    id: 'great',
+    label: 'Great',
+    symbol: '!',
+    color: '#082f49',
+    bgColor: '#38bdf8',
+    borderColor: '#7dd3fc'
+  },
+  best: {
+    id: 'best',
+    label: 'Best',
+    symbol: '★',
+    color: '#052e16',
+    bgColor: '#22c55e',
+    borderColor: '#86efac'
+  },
+  excellent: {
+    id: 'excellent',
+    label: 'Excellent',
+    symbol: '👍',
+    color: '#1a2e05',
+    bgColor: '#84cc16',
+    borderColor: '#bef264'
+  },
+  good: {
+    id: 'good',
+    label: 'Good',
+    symbol: '✓',
+    color: '#052e16',
+    bgColor: '#4ade80',
+    borderColor: '#86efac'
+  },
+  inaccuracy: {
+    id: 'inaccuracy',
+    label: 'Inaccuracy',
+    symbol: '?!',
+    color: '#422006',
+    bgColor: '#facc15',
+    borderColor: '#fef08a'
+  },
+  mistake: {
+    id: 'mistake',
+    label: 'Mistake',
+    symbol: '?',
+    color: '#431407',
+    bgColor: '#fb923c',
+    borderColor: '#fdba74'
+  },
+  miss: {
+    id: 'miss',
+    label: 'Miss',
+    symbol: '×',
+    color: '#fef2f2',
+    bgColor: '#f43f5e',
+    borderColor: '#fda4af'
+  },
+  blunder: {
+    id: 'blunder',
+    label: 'Blunder',
+    symbol: '??',
+    color: '#fef2f2',
+    bgColor: '#dc2626',
+    borderColor: '#fca5a5'
+  }
+};
+
 export interface MoveNode {
   id: string;
   parentId: string | null;
   uci: string;
   san: string;
   fen: string;
+  classification?: MoveClass;
   children: MoveNode[]; // children[0] = main line
 }
 

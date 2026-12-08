@@ -6,7 +6,13 @@
 
 body {
   margin: 0;
-  background-color: #262421;
+  background-color: #060911;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(0, 240, 255, 0.09), transparent 38%),
+    radial-gradient(circle at 84% 82%, rgba(56, 189, 248, 0.06), transparent 40%),
+    linear-gradient(rgba(0, 240, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 240, 255, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
   color: #e4e4e7;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }

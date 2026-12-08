@@ -77,10 +77,10 @@ export function DiagnosticsPanel({
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-5">
       {/* Engine & Discovery Card */}
-      <section className="rounded-xl border border-white/10 bg-[#302e2b] p-4 shadow-sm">
+      <section className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-4 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Activity className="h-5 w-5 text-emerald-400" />
+            <Activity className="h-5 w-5 text-cyan-400" />
             <div>
               <h1 className="text-base font-semibold text-zinc-100">
                 Phase 1 Diagnostics — Engine, IPC &amp; SQLite
@@ -95,7 +95,7 @@ export function DiagnosticsPanel({
             <button
               type="button"
               onClick={() => void onSelectBinary()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#262421] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-[#060911]/85 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-cyan-300"
             >
               <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
               Select Engine…
@@ -103,15 +103,15 @@ export function DiagnosticsPanel({
             <button
               type="button"
               onClick={() => void onRestartEngine()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#262421] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-[#060911]/85 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-cyan-300"
             >
-              <RefreshCw className="h-3.5 w-3.5 text-sky-400" />
+              <RefreshCw className="h-3.5 w-3.5 text-cyan-400" />
               Restart Engine
             </button>
           </div>
         </div>
 
-        <div className="mt-3 grid gap-2 rounded-lg bg-[#262421] p-3 text-xs sm:grid-cols-3">
+        <div className="mt-3 grid gap-2 rounded-lg border border-white/10 bg-[#060911]/80 p-3 text-xs sm:grid-cols-3">
           <div>
             <span className="text-zinc-500">Binary Source:</span>{' '}
             <span className="font-medium text-zinc-200">{diagnostics.engine.source}</span>
@@ -126,7 +126,7 @@ export function DiagnosticsPanel({
       </section>
 
       {/* Controls Card */}
-      <section className="rounded-xl border border-white/10 bg-[#302e2b] p-4 shadow-sm">
+      <section className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-4 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md">
         <div className="grid gap-3 md:grid-cols-3">
           <div className="md:col-span-2">
             <label className="mb-1 block text-xs font-medium text-zinc-400" htmlFor="fen-input">
@@ -137,7 +137,7 @@ export function DiagnosticsPanel({
               type="text"
               value={fenInput}
               onChange={(e) => setFenInput(e.target.value)}
-              className="w-full rounded-lg border border-white/15 bg-[#262421] px-3 py-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-lg border border-cyan-400/25 bg-[#060911]/85 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
               placeholder="Enter FEN string"
             />
           </div>
@@ -150,7 +150,7 @@ export function DiagnosticsPanel({
               type="text"
               value={movesInput}
               onChange={(e) => setMovesInput(e.target.value)}
-              className="w-full rounded-lg border border-white/15 bg-[#262421] px-3 py-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-lg border border-cyan-400/25 bg-[#060911]/85 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-cyan-400 focus:outline-none"
               placeholder="e.g. e2e4 e7e5"
             />
           </div>
@@ -160,7 +160,7 @@ export function DiagnosticsPanel({
           <button
             type="button"
             onClick={() => void onAnalyze(fenInput, parsedMoves)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400"
           >
             <Play className="h-3.5 w-3.5" />
             Analyze (Top 5)
@@ -168,7 +168,7 @@ export function DiagnosticsPanel({
           <button
             type="button"
             onClick={() => void onStop()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#262421] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#060911]/85 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-rose-400/40"
           >
             <Square className="h-3.5 w-3.5 text-rose-400" />
             Stop
@@ -183,7 +183,7 @@ export function DiagnosticsPanel({
               setMovesInput('');
               void onAnalyze(STARTPOS_FEN, []);
             }}
-            className="rounded-md bg-[#262421] px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+            className="rounded-md border border-white/10 bg-[#060911]/85 px-2.5 py-1 text-xs text-zinc-300 hover:border-cyan-400/40"
           >
             Startpos
           </button>
@@ -194,7 +194,7 @@ export function DiagnosticsPanel({
               setMovesInput('');
               void onAnalyze(BLACK_TO_MOVE_FEN, []);
             }}
-            className="rounded-md bg-[#262421] px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+            className="rounded-md border border-white/10 bg-[#060911]/85 px-2.5 py-1 text-xs text-zinc-300 hover:border-cyan-400/40"
           >
             Black to Move
           </button>
@@ -205,7 +205,7 @@ export function DiagnosticsPanel({
               setMovesInput('');
               void onAnalyze(MATE_IN_ONE_FEN, []);
             }}
-            className="rounded-md bg-[#262421] px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+            className="rounded-md border border-white/10 bg-[#060911]/85 px-2.5 py-1 text-xs text-zinc-300 hover:border-cyan-400/40"
           >
             Mate in 1
           </button>
@@ -216,7 +216,7 @@ export function DiagnosticsPanel({
               setMovesInput('');
               void onAnalyze(CHECKMATE_FEN, []);
             }}
-            className="rounded-md bg-[#262421] px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+            className="rounded-md border border-white/10 bg-[#060911]/85 px-2.5 py-1 text-xs text-zinc-300 hover:border-cyan-400/40"
           >
             Checkmate
           </button>
@@ -263,7 +263,7 @@ export function DiagnosticsPanel({
         )}
 
         {stressResult && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#262421] px-3 py-2 text-xs">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#060911]/85 px-3 py-2 text-xs">
             <div className="flex items-center gap-2">
               <CheckCircle2
                 className={`h-4 w-4 ${
@@ -288,7 +288,7 @@ export function DiagnosticsPanel({
 
       {/* Main Grid: Top 5 Lines + SQLite DB */}
       <div className="grid flex-1 gap-4 lg:grid-cols-3">
-        <section className="rounded-xl border border-white/10 bg-[#302e2b] p-4 shadow-sm lg:col-span-2">
+        <section className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-4 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md lg:col-span-2">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-zinc-100">Live Top 5 Lines (White POV)</h2>
             <div className="flex items-center gap-2 text-xs text-zinc-400">
@@ -308,7 +308,7 @@ export function DiagnosticsPanel({
           </div>
 
           {!analysis || analysis.lines.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-white/10 bg-[#262421] p-6 text-center text-xs text-zinc-500">
+            <div className="rounded-lg border border-dashed border-cyan-400/20 bg-[#060911]/75 p-6 text-center text-xs text-zinc-500">
               {analysis?.error
                 ? 'Analysis halted due to validation/engine error. Load a valid FEN to resume.'
                 : 'Waiting for engine lines…'}
@@ -321,9 +321,9 @@ export function DiagnosticsPanel({
                 return (
                   <div
                     key={line.multipv}
-                    className="flex items-center gap-3 rounded-lg border border-white/5 bg-[#262421] px-3 py-2"
+                    className="flex items-center gap-3 rounded-lg border border-white/5 bg-[#060911]/80 px-3 py-2"
                   >
-                    <span className="w-6 text-center text-xs font-semibold text-zinc-500">
+                    <span className="w-6 text-center text-xs font-semibold text-cyan-300/75">
                       #{line.multipv}
                     </span>
                     <span
@@ -354,27 +354,27 @@ export function DiagnosticsPanel({
           )}
         </section>
 
-        <section className="rounded-xl border border-white/10 bg-[#302e2b] p-4 shadow-sm">
+        <section className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-4 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Database className="h-4 w-4 text-sky-400" />
+              <Database className="h-4 w-4 text-cyan-400" />
               <h2 className="text-sm font-semibold text-zinc-100">SQLite Test DB</h2>
             </div>
             <button
               type="button"
               onClick={() => void onRunDbCheck()}
-              className="rounded-md border border-white/15 bg-[#262421] px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-800"
+              className="rounded-md border border-cyan-400/25 bg-[#060911]/85 px-2.5 py-1 text-xs text-zinc-200 hover:border-cyan-300"
             >
               Re-check DB
             </button>
           </div>
 
           {!db ? (
-            <div className="rounded-lg bg-[#262421] p-4 text-xs text-zinc-500">
+            <div className="rounded-lg bg-[#060911]/80 p-4 text-xs text-zinc-500">
               Checking database…
             </div>
           ) : (
-            <dl className="space-y-2 rounded-lg bg-[#262421] p-3 text-xs">
+            <dl className="space-y-2 rounded-lg border border-white/5 bg-[#060911]/80 p-3 text-xs">
               <div className="flex items-center justify-between">
                 <dt className="text-zinc-500">Status</dt>
                 <dd className={db.ok ? 'font-semibold text-emerald-400' : 'font-semibold text-rose-400'}>
