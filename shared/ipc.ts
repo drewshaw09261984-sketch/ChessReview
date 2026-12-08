@@ -1,0 +1,35 @@
+import type { AnalysisSnapshot, DbStatus, DiagnosticsState } from './types';
+
+export const IPC_CHANNELS = {
+  DIAGNOSTICS_GET_STATE: 'diagnostics:getState',
+  DIAGNOSTICS_RUN_DB_CHECK: 'diagnostics:runDbCheck',
+  ENGINE_ANALYZE: 'engine:analyze',
+  ENGINE_STOP: 'engine:stop',
+  ENGINE_SELECT_BINARY: 'engine:selectBinary',
+  ENGINE_RESTART: 'engine:restart',
+  ENGINE_ON_ANALYSIS_UPDATE: 'engine:onAnalysisUpdate',
+  ENGINE_ON_DIAGNOSTICS_UPDATE: 'engine:onDiagnosticsUpdate'
+} as const;
+
+export interface AnalyzeRequest {
+  requestId: number;
+  fen: string;
+  moves?: string[];
+}
+
+export interface AnalyzeAck {
+  accepted: boolean;
+  requestId: number;
+  error: string | null;
+}
+
+export interface ChessReviewApi {
+  getDiagnosticsState: () => Promise<DiagnosticsState>;
+  runDbCheck: () => Promise<DbStatus>;
+  analyzePosition: (request: AnalyzeRequest) => Promise<AnalyzeAck>;
+  stopAnalysis: () => Promise<void>;
+  selectEngineBinary: () => Promise<DiagnosticsState>;
+  restartEngine: () => Promise<DiagnosticsState>;
+  onAnalysisUpdate: (listener: (snapshot: AnalysisSnapshot) => void) => () => void;
+  onDiagnosticsUpdate: (listener: (state: DiagnosticsState) => void) => () => void;
+}
