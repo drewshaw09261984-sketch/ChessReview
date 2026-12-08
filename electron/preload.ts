@@ -58,7 +58,14 @@ const api: ChessReviewApi = {
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.REVIEW_ON_COMPLETE, handler);
     };
-  }
+  },
+  importPgnOrFen: (rawText: string) => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_PGN_OR_FEN, rawText),
+  importChessCom: (params: { username: string; limit?: number }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.IMPORT_CHESS_COM, params),
+  importLichess: (params: { username: string; limit?: number }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.IMPORT_LICHESS, params),
+  listLibraryGames: () => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LIST_GAMES),
+  loadLibraryGame: (gameId: number) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LOAD_GAME, gameId)
 };
 
 contextBridge.exposeInMainWorld('chessReview', api);

@@ -373,6 +373,26 @@ export function buildMoveTreeFromPositions(positions: readonly StoredPositionRow
   return goToStart(tree);
 }
 
+export function buildMoveTreeFromPgn(pgn: string): MoveTreeState {
+  const loaded = new Chess();
+  loaded.loadPgn(pgn);
+  const headers = loaded.getHeaders();
+  const startFen =
+    typeof headers.FEN === 'string' && headers.FEN.trim().length > 0
+      ? headers.FEN.trim()
+      : DEFAULT_START_FEN;
+
+  let tree = createMoveTree(startFen);
+  for (const move of loaded.history({ verbose: true })) {
+    const uci = `${move.from}${move.to}${move.promotion ?? ''}`;
+    const res = playMove(tree, uci);
+    if (res) {
+      tree = res.state;
+    }
+  }
+  return goToStart(tree);
+}
+
 export function exportMainLineToPgn(
   root: MoveNode,
   headers?: { white?: string; black?: string; result?: string }

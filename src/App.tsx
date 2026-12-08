@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Activity, Cpu, LayoutGrid } from 'lucide-react';
+import { Activity, Cpu, Download, LayoutGrid, Library } from 'lucide-react';
 import { isAnalysisCurrent } from '../shared/boardSync';
 import { generateCoachFeedback, type CoachFeedback } from '../shared/coach';
 import {
+  buildMoveTreeFromPgn,
   buildMoveTreeFromPositions,
   createMoveTree,
   cycleVariation,
@@ -30,6 +31,8 @@ import type {
   AnalysisSnapshot,
   DbStatus,
   DiagnosticsState,
+  ImportResult,
+  LibraryGameItem,
   ReviewPreset,
   ReviewProgressEvent,
   SavedReviewListItem,
@@ -38,6 +41,8 @@ import type {
 import { soundEngine } from './audio/soundEngine';
 import { ChessBoardPanel } from './components/Board/ChessBoardPanel';
 import { Footer } from './components/Layout/Footer';
+import { LibrarySidebar } from './components/Layout/LibrarySidebar';
+import { ImportModal } from './components/Modals/ImportModal';
 import { CoachCard } from './components/Review/CoachCard';
 import { DiagnosticsPanel, type StressTestResult } from './components/Review/DiagnosticsPanel';
 import { EvalGraph } from './components/Review/EvalGraph';
@@ -103,6 +108,11 @@ export function App() {
   const [savedReviews, setSavedReviews] = useState<SavedReviewListItem[]>([]);
   const [activeReview, setActiveReview] = useState<SavedReviewRecord | null>(null);
 
+  const [libraryOpen, setLibraryOpen] = useState(true);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [libraryGames, setLibraryGames] = useState<LibraryGameItem[]>([]);
+  const [activeGameId, setActiveGameId] = useState<number | null>(null);
+
   const latestRequestIdRef = useRef(0);
   const nextReviewReqIdRef = useRef(1);
   const stressStaleLinesRef = useRef(0);
@@ -154,12 +164,22 @@ export function App() {
     (review: SavedReviewRecord) => {
       clearPreviews();
       setActiveReview(review);
+      setActiveGameId(review.gameId);
       const nextTree = buildMoveTreeFromPositions(review.positions);
       setTree(nextTree);
       triggerBoardAnalysis(nextTree);
     },
     [clearPreviews, triggerBoardAnalysis]
   );
+
+  const refreshLibrary = useCallback(async () => {
+    const [gamesList, reviewsList] = await Promise.all([
+      window.chessReview.listLibraryGames(),
+      window.chessReview.listReviews()
+    ]);
+    setLibraryGames(gamesList);
+    setSavedReviews(reviewsList);
+  }, []);
 
   useEffect(() => {
     const unsubAnalysis = window.chessReview.onAnalysisUpdate((snapshot) => {
@@ -212,7 +232,7 @@ export function App() {
     const unsubReviewComplete = window.chessReview.onReviewComplete((saved) => {
       setReviewError(null);
       applySavedReviewToBoard(saved);
-      void window.chessReview.listReviews().then((list) => setSavedReviews(list));
+      void refreshLibrary();
     });
 
     void window.chessReview.getDiagnosticsState().then((state) => {
@@ -222,6 +242,7 @@ export function App() {
       }
     });
 
+    void window.chessReview.listLibraryGames().then((games) => setLibraryGames(games));
     void window.chessReview.listReviews().then(async (list) => {
       setSavedReviews(list);
       if (list[0]) {
@@ -238,7 +259,7 @@ export function App() {
       unsubReviewProgress();
       unsubReviewComplete();
     };
-  }, [analyzePosition, applySavedReviewToBoard]);
+  }, [analyzePosition, applySavedReviewToBoard, refreshLibrary]);
 
   // Cache live PV1 for the active board FEN so played moves matching PV1 earn a live `best` badge
   useEffect(() => {
@@ -590,6 +611,44 @@ export function App() {
     [applySavedReviewToBoard]
   );
 
+  const handleSelectLibraryGame = useCallback(
+    async (gameId: number) => {
+      const loaded = await window.chessReview.loadLibraryGame(gameId);
+      if (!loaded) return;
+      if (loaded.latestReview) {
+        applySavedReviewToBoard(loaded.latestReview);
+      } else {
+        clearPreviews();
+        setActiveReview(null);
+        setActiveGameId(loaded.game.id);
+        const nextTree = buildMoveTreeFromPgn(loaded.game.pgn);
+        setTree(nextTree);
+        triggerBoardAnalysis(nextTree);
+      }
+    },
+    [applySavedReviewToBoard, clearPreviews, triggerBoardAnalysis]
+  );
+
+  const handleImportComplete = useCallback(
+    (result: ImportResult) => {
+      void refreshLibrary();
+      if (result.kind === 'fen' && result.fen) {
+        clearPreviews();
+        setActiveReview(null);
+        setActiveGameId(null);
+        const nextTree = createMoveTree(result.fen);
+        setTree(nextTree);
+        triggerBoardAnalysis(nextTree);
+        return;
+      }
+      const firstGame = result.games[0];
+      if (firstGame) {
+        void handleSelectLibraryGame(firstGame.id);
+      }
+    },
+    [clearPreviews, handleSelectLibraryGame, refreshLibrary, triggerBoardAnalysis]
+  );
+
   // Keyboard shortcuts for Board view: F flip, arrow keys for ply & variation navigation
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -750,40 +809,73 @@ export function App() {
           </div>
         </div>
 
-        <nav className="flex items-center gap-1.5 rounded-xl border border-cyan-400/20 bg-[#0b1222]/90 p-1">
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setActiveTab('board');
-              triggerBoardAnalysis(tree);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === 'board'
-                ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
-                : 'text-zinc-400 hover:text-zinc-200'
+            onClick={() => setLibraryOpen((o) => !o)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              libraryOpen
+                ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-100'
+                : 'border-white/15 bg-[#0b1222]/90 text-zinc-300 hover:border-cyan-400/40'
             }`}
           >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            Analysis Board
+            <Library className="h-3.5 w-3.5" />
+            Library
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('diagnostics')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === 'diagnostics'
-                ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
+            data-testid="open-import-btn"
+            onClick={() => setImportModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400"
           >
-            <Activity className="h-3.5 w-3.5" />
-            Diagnostics
+            <Download className="h-3.5 w-3.5" />
+            Import
           </button>
-        </nav>
+
+          <nav className="flex items-center gap-1.5 rounded-xl border border-cyan-400/20 bg-[#0b1222]/90 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('board');
+                triggerBoardAnalysis(tree);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'board'
+                  ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Analysis Board
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('diagnostics')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'diagnostics'
+                  ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              Diagnostics
+            </button>
+          </nav>
+        </div>
       </header>
 
       {/* Main Content */}
       {activeTab === 'board' ? (
-        <main className="mx-auto grid w-full max-w-7xl flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.95fr)]">
+        <div className="flex flex-1 overflow-hidden">
+          <LibrarySidebar
+            isOpen={libraryOpen}
+            games={libraryGames}
+            activeGameId={activeGameId}
+            onClose={() => setLibraryOpen(false)}
+            onOpenImport={() => setImportModalOpen(true)}
+            onSelectGame={(id) => void handleSelectLibraryGame(id)}
+          />
+          <main className="mx-auto grid w-full max-w-7xl flex-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.95fr)]">
           <div className="flex flex-col gap-3">
             <ChessBoardPanel
               fen={currentNode.fen}
@@ -864,6 +956,7 @@ export function App() {
             </div>
           </div>
         </main>
+        </div>
       ) : (
         <DiagnosticsPanel
           diagnostics={diagnostics}
@@ -886,6 +979,13 @@ export function App() {
         threads={diagnostics.threads}
         hashMb={diagnostics.hashMb}
       />
+
+      {importModalOpen && (
+        <ImportModal
+          onClose={() => setImportModalOpen(false)}
+          onImportComplete={handleImportComplete}
+        />
+      )}
     </div>
   );
 }

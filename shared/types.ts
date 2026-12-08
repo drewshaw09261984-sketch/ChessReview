@@ -271,3 +271,30 @@ export interface ReviewProgressEvent {
   savedReviewId?: number;
   error?: string;
 }
+
+export interface LibraryGameItem {
+  id: number;
+  source: string;
+  sourceId: string;
+  white: string;
+  black: string;
+  result: string;
+  eco: string;
+  opening: string;
+  playedAt: string;
+  latestReviewId: number | null;
+  whiteAcc: number | null;
+  blackAcc: number | null;
+  whiteEloEstimate: number | null;
+  blackEloEstimate: number | null;
+}
+
+export interface ImportResult {
+  ok: boolean;
+  kind: 'pgn' | 'fen' | 'chesscom' | 'lichess';
+  inserted: number;
+  updated: number;
+  games: GameRecord[];
+  fen?: string;
+  error: string | null;
+}

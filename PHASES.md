@@ -34,9 +34,9 @@ Build in order. Rules and formulas live in `AGENTS.md`.
 **Gate:** board, bar, graph, lines and coach always show the same ply.
 
 ## 5. Import and library
-- [ ] PGN/FEN paste with clear validation errors
-- [ ] Chess.com (monthly archives) and Lichess (recent games) by username
-- [ ] Sidebar: filter by player/opening; accuracy and Elo badges
+- [x] PGN/FEN paste with clear validation errors
+- [x] Chess.com (monthly archives) and Lichess (recent games) by username
+- [x] Sidebar: filter by player/opening; accuracy and Elo badges
 
 **Gate:** import from both; re-import makes no duplicates; offline shows a clear error.
 

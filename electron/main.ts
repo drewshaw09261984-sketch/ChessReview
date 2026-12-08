@@ -14,6 +14,9 @@ import {
   type AnalysisSnapshot,
   type DbStatus,
   type DiagnosticsState,
+  type GameRecord,
+  type ImportResult,
+  type LibraryGameItem,
   type ReviewPreset,
   type ReviewProgressEvent,
   type SavedReviewListItem,
@@ -23,6 +26,10 @@ import { AppDatabase } from './db/database';
 import { discoverEngineBinary } from './engine/discovery';
 import { defaultThreadCount, LiveEngineController } from './engine/live';
 import { parsePgnForReview, ReviewCancelledError, ReviewPool } from './engine/reviewPool';
+import { fetchChessComGames } from './import/chessCom';
+import { SerializedImportHttpClient } from './import/httpClient';
+import { fetchLichessGames } from './import/lichess';
+import { parsePgnOrFenPaste } from './import/pgnFen';
 
 const MAX_FEN_LENGTH = 256;
 const MAX_MOVES_LENGTH = 1024;
@@ -36,6 +43,7 @@ let mainWindow: BrowserWindow | null = null;
 let liveController: LiveEngineController | null = null;
 let reviewPool: ReviewPool | null = null;
 let appDb: AppDatabase | null = null;
+let importClient: SerializedImportHttpClient | null = null;
 let lastDbStatus: DbStatus | null = null;
 
 function getOverridePathFile(): string {
@@ -173,7 +181,7 @@ function validateStartReviewPayload(raw: unknown): StartReviewRequest | null {
 function initializeServices(): void {
   appDb = new AppDatabase(app.getPath('userData'));
   lastDbStatus = appDb.runHealthCheck();
-
+  importClient = new SerializedImportHttpClient();
   reviewPool = new ReviewPool();
 
   liveController = new LiveEngineController({
@@ -448,6 +456,122 @@ function registerIpcHandlers(): void {
       error: null
     };
   });
+
+  ipcMain.handle(IPC_CHANNELS.IMPORT_PGN_OR_FEN, (_event, rawText: unknown): ImportResult => {
+    if (typeof rawText !== 'string' || rawText.length > MAX_PGN_LENGTH) {
+      return { ok: false, kind: 'pgn', inserted: 0, updated: 0, games: [], error: 'Invalid PGN/FEN input.' };
+    }
+    if (!appDb) {
+      return { ok: false, kind: 'pgn', inserted: 0, updated: 0, games: [], error: 'Database not initialized.' };
+    }
+
+    try {
+      const parsed = parsePgnOrFenPaste(rawText);
+      if (parsed.kind === 'fen') {
+        return {
+          ok: true,
+          kind: 'fen',
+          inserted: 0,
+          updated: 0,
+          games: [],
+          fen: parsed.fen,
+          error: null
+        };
+      }
+      const res = appDb.importGames([parsed.game]);
+      return {
+        ok: true,
+        kind: 'pgn',
+        inserted: res.inserted,
+        updated: res.updated,
+        games: res.games,
+        error: null
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        kind: 'pgn',
+        inserted: 0,
+        updated: 0,
+        games: [],
+        error: err instanceof Error ? err.message : 'Failed to parse PGN/FEN.'
+      };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.IMPORT_CHESS_COM, async (_event, rawParams: unknown): Promise<ImportResult> => {
+    if (!rawParams || typeof rawParams !== 'object') {
+      return { ok: false, kind: 'chesscom', inserted: 0, updated: 0, games: [], error: 'Invalid request.' };
+    }
+    const obj = rawParams as Record<string, unknown>;
+    const username = typeof obj.username === 'string' ? obj.username.trim() : '';
+    const limit = typeof obj.limit === 'number' && Number.isFinite(obj.limit) ? obj.limit : 15;
+    if (!username || !importClient || !appDb) {
+      return { ok: false, kind: 'chesscom', inserted: 0, updated: 0, games: [], error: 'Username is required.' };
+    }
+
+    try {
+      const parsedGames = await fetchChessComGames(importClient, username, limit);
+      if (parsedGames.length === 0) {
+        return { ok: false, kind: 'chesscom', inserted: 0, updated: 0, games: [], error: `No standard chess games found for "${username}".` };
+      }
+      const res = appDb.importGames(parsedGames);
+      return { ok: true, kind: 'chesscom', inserted: res.inserted, updated: res.updated, games: res.games, error: null };
+    } catch (err) {
+      return {
+        ok: false,
+        kind: 'chesscom',
+        inserted: 0,
+        updated: 0,
+        games: [],
+        error: err instanceof Error ? err.message : 'Chess.com import failed.'
+      };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.IMPORT_LICHESS, async (_event, rawParams: unknown): Promise<ImportResult> => {
+    if (!rawParams || typeof rawParams !== 'object') {
+      return { ok: false, kind: 'lichess', inserted: 0, updated: 0, games: [], error: 'Invalid request.' };
+    }
+    const obj = rawParams as Record<string, unknown>;
+    const username = typeof obj.username === 'string' ? obj.username.trim() : '';
+    const limit = typeof obj.limit === 'number' && Number.isFinite(obj.limit) ? obj.limit : 15;
+    if (!username || !importClient || !appDb) {
+      return { ok: false, kind: 'lichess', inserted: 0, updated: 0, games: [], error: 'Username is required.' };
+    }
+
+    try {
+      const parsedGames = await fetchLichessGames(importClient, username, limit);
+      if (parsedGames.length === 0) {
+        return { ok: false, kind: 'lichess', inserted: 0, updated: 0, games: [], error: `No standard chess games found for "${username}".` };
+      }
+      const res = appDb.importGames(parsedGames);
+      return { ok: true, kind: 'lichess', inserted: res.inserted, updated: res.updated, games: res.games, error: null };
+    } catch (err) {
+      return {
+        ok: false,
+        kind: 'lichess',
+        inserted: 0,
+        updated: 0,
+        games: [],
+        error: err instanceof Error ? err.message : 'Lichess import failed.'
+      };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_LIST_GAMES, (): LibraryGameItem[] => {
+    return appDb ? appDb.listLibraryGames() : [];
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_LOAD_GAME,
+    (_event, rawId: unknown): { game: GameRecord; latestReview: SavedReviewRecord | null } | null => {
+      if (typeof rawId !== 'number' || !Number.isSafeInteger(rawId) || rawId < 1) {
+        return null;
+      }
+      return appDb ? appDb.loadGameWithLatestReview(rawId) : null;
+    }
+  );
 }
 
 function configureSecurity(): void {

@@ -2,6 +2,9 @@ import type {
   AnalysisSnapshot,
   DbStatus,
   DiagnosticsState,
+  GameRecord,
+  ImportResult,
+  LibraryGameItem,
   ReviewPreset,
   ReviewProgressEvent,
   SavedReviewListItem,
@@ -22,7 +25,12 @@ export const IPC_CHANNELS = {
   REVIEW_LIST: 'review:list',
   REVIEW_LOAD: 'review:load',
   REVIEW_ON_PROGRESS: 'review:onProgress',
-  REVIEW_ON_COMPLETE: 'review:onComplete'
+  REVIEW_ON_COMPLETE: 'review:onComplete',
+  IMPORT_PGN_OR_FEN: 'import:pgnOrFen',
+  IMPORT_CHESS_COM: 'import:chessCom',
+  IMPORT_LICHESS: 'import:lichess',
+  LIBRARY_LIST_GAMES: 'library:listGames',
+  LIBRARY_LOAD_GAME: 'library:loadGame'
 } as const;
 
 export interface AnalyzeRequest {
@@ -66,4 +74,11 @@ export interface ChessReviewApi {
   loadReview: (reviewId: number) => Promise<SavedReviewRecord | null>;
   onReviewProgress: (listener: (event: ReviewProgressEvent) => void) => () => void;
   onReviewComplete: (listener: (review: SavedReviewRecord) => void) => () => void;
+  importPgnOrFen: (rawText: string) => Promise<ImportResult>;
+  importChessCom: (params: { username: string; limit?: number }) => Promise<ImportResult>;
+  importLichess: (params: { username: string; limit?: number }) => Promise<ImportResult>;
+  listLibraryGames: () => Promise<LibraryGameItem[]>;
+  loadLibraryGame: (
+    gameId: number
+  ) => Promise<{ game: GameRecord; latestReview: SavedReviewRecord | null } | null>;
 }

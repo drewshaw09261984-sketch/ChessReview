@@ -3,9 +3,11 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { Chess } from 'chess.js';
 import { CLASSIFIER_VERSION, gradeGamePositions } from '../../shared/classifier';
+import { estimateElo } from '../../shared/elo';
 import type {
   DbStatus,
   GameRecord,
+  LibraryGameItem,
   MoveClass,
   PositionAnalysisRecord,
   SavedReviewListItem,
@@ -441,6 +443,118 @@ export class AppDatabase {
     })();
 
     return this.getReviewById(reviewId);
+  }
+
+  importGames(items: readonly UpsertGameInput[]): {
+    inserted: number;
+    updated: number;
+    games: GameRecord[];
+  } {
+    let inserted = 0;
+    let updated = 0;
+    const games: GameRecord[] = [];
+
+    const checkStmt = this.db.prepare(
+      'SELECT id FROM games WHERE source = ? AND source_id = ?'
+    );
+
+    this.db.transaction(() => {
+      for (const item of items) {
+        const existing = checkStmt.get(item.source, item.sourceId) as { id: number } | undefined;
+        if (existing) {
+          updated++;
+        } else {
+          inserted++;
+        }
+        games.push(this.upsertGame(item));
+      }
+    })();
+
+    return { inserted, updated, games };
+  }
+
+  listLibraryGames(): LibraryGameItem[] {
+    const rows = this.db
+      .prepare(
+        `SELECT
+           g.id, g.source, g.source_id, g.white, g.black, g.result, g.eco, g.opening, g.played_at,
+           r.id AS latest_review_id, r.white_acc, r.black_acc,
+           (SELECT COUNT(*) FROM positions p WHERE p.review_id = r.id AND p.ply > 0 AND p.ply % 2 = 1) AS white_moves,
+           (SELECT COUNT(*) FROM positions p WHERE p.review_id = r.id AND p.ply > 0 AND p.ply % 2 = 0) AS black_moves
+         FROM games g
+         LEFT JOIN reviews r ON r.id = (
+           SELECT r2.id FROM reviews r2 WHERE r2.game_id = g.id ORDER BY r2.id DESC LIMIT 1
+         )
+         ORDER BY g.id DESC`
+      )
+      .all() as Array<{
+      id: number;
+      source: string;
+      source_id: string;
+      white: string;
+      black: string;
+      result: string;
+      eco: string;
+      opening: string;
+      played_at: string;
+      latest_review_id: number | null;
+      white_acc: number | null;
+      black_acc: number | null;
+      white_moves: number | null;
+      black_moves: number | null;
+    }>;
+
+    return rows.map((row) => ({
+      id: row.id,
+      source: row.source,
+      sourceId: row.source_id,
+      white: row.white,
+      black: row.black,
+      result: row.result,
+      eco: row.eco,
+      opening: row.opening,
+      playedAt: row.played_at,
+      latestReviewId: row.latest_review_id,
+      whiteAcc: row.white_acc,
+      blackAcc: row.black_acc,
+      whiteEloEstimate:
+        row.white_acc !== null && (row.white_moves ?? 0) >= 10
+          ? estimateElo(row.white_acc, row.white_moves ?? 0)
+          : null,
+      blackEloEstimate:
+        row.black_acc !== null && (row.black_moves ?? 0) >= 10
+          ? estimateElo(row.black_acc, row.black_moves ?? 0)
+          : null
+    }));
+  }
+
+  loadGameWithLatestReview(
+    gameId: number
+  ): { game: GameRecord; latestReview: SavedReviewRecord | null } | null {
+    const row = this.db.prepare('SELECT * FROM games WHERE id = ?').get(gameId) as
+      | GameDbRow
+      | undefined;
+    if (!row) return null;
+
+    const latestRow = this.db
+      .prepare('SELECT id FROM reviews WHERE game_id = ? ORDER BY id DESC LIMIT 1')
+      .get(gameId) as { id: number } | undefined;
+
+    return {
+      game: {
+        id: row.id,
+        source: row.source,
+        sourceId: row.source_id,
+        pgn: row.pgn,
+        white: row.white,
+        black: row.black,
+        result: row.result,
+        eco: row.eco,
+        opening: row.opening,
+        playedAt: row.played_at
+      },
+      latestReview: latestRow ? this.getReviewById(latestRow.id) : null
+    };
   }
 
   close(): void {
