@@ -1,22 +1,41 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
-import { IPC_CHANNELS, type AnalyzeAck, type AnalyzeRequest } from '../shared/ipc';
-import type { AnalysisSnapshot, DbStatus, DiagnosticsState } from '../shared/types';
-import { TestDatabaseManager } from './db/testDb';
+import {
+  IPC_CHANNELS,
+  type AnalyzeAck,
+  type AnalyzeRequest,
+  type StartReviewAck,
+  type StartReviewRequest
+} from '../shared/ipc';
+import {
+  REVIEW_PRESET_NODES,
+  type AnalysisSnapshot,
+  type DbStatus,
+  type DiagnosticsState,
+  type ReviewPreset,
+  type ReviewProgressEvent,
+  type SavedReviewListItem,
+  type SavedReviewRecord
+} from '../shared/types';
+import { AppDatabase } from './db/database';
 import { discoverEngineBinary } from './engine/discovery';
-import { LiveEngineController } from './engine/live';
+import { defaultThreadCount, LiveEngineController } from './engine/live';
+import { parsePgnForReview, ReviewCancelledError, ReviewPool } from './engine/reviewPool';
 
 const MAX_FEN_LENGTH = 256;
 const MAX_MOVES_LENGTH = 1024;
 const MAX_UCI_MOVE_LENGTH = 8;
+const MAX_PGN_LENGTH = 200_000;
 
 const PROD_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';";
 
 let mainWindow: BrowserWindow | null = null;
 let liveController: LiveEngineController | null = null;
-let dbManager: TestDatabaseManager | null = null;
+let reviewPool: ReviewPool | null = null;
+let appDb: AppDatabase | null = null;
 let lastDbStatus: DbStatus | null = null;
 
 function getOverridePathFile(): string {
@@ -24,6 +43,9 @@ function getOverridePathFile(): string {
 }
 
 function readCustomEnginePath(): string | null {
+  const fromDb = appDb?.getSetting('engine_binary_path');
+  if (fromDb) return fromDb;
+
   try {
     const raw = fs.readFileSync(getOverridePathFile(), 'utf8');
     const parsed: unknown = JSON.parse(raw);
@@ -33,6 +55,7 @@ function readCustomEnginePath(): string | null {
       'binaryPath' in parsed &&
       typeof parsed.binaryPath === 'string'
     ) {
+      appDb?.setSetting('engine_binary_path', parsed.binaryPath);
       return parsed.binaryPath;
     }
   } catch {
@@ -42,8 +65,7 @@ function readCustomEnginePath(): string | null {
 }
 
 function writeCustomEnginePath(binaryPath: string): void {
-  fs.mkdirSync(app.getPath('userData'), { recursive: true });
-  fs.writeFileSync(getOverridePathFile(), JSON.stringify({ binaryPath }, null, 2), 'utf8');
+  appDb?.setSetting('engine_binary_path', binaryPath);
 }
 
 function getDiagnosticsState(): DiagnosticsState {
@@ -113,9 +135,46 @@ function validateAnalyzePayload(raw: unknown): AnalyzeRequest | null {
   };
 }
 
+function isReviewPreset(value: unknown): value is ReviewPreset {
+  return value === 'fast' || value === 'standard' || value === 'deep';
+}
+
+function validateStartReviewPayload(raw: unknown): StartReviewRequest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+
+  if (
+    typeof obj.reviewRequestId !== 'number' ||
+    !Number.isSafeInteger(obj.reviewRequestId) ||
+    obj.reviewRequestId < 1
+  ) {
+    return null;
+  }
+  if (typeof obj.pgn !== 'string' || obj.pgn.trim().length === 0 || obj.pgn.length > MAX_PGN_LENGTH) {
+    return null;
+  }
+  if (!isReviewPreset(obj.preset)) {
+    return null;
+  }
+
+  const source = typeof obj.source === 'string' && obj.source.length <= 64 ? obj.source : undefined;
+  const sourceId =
+    typeof obj.sourceId === 'string' && obj.sourceId.length <= 256 ? obj.sourceId : undefined;
+
+  return {
+    reviewRequestId: obj.reviewRequestId,
+    pgn: obj.pgn,
+    preset: obj.preset,
+    source,
+    sourceId
+  };
+}
+
 function initializeServices(): void {
-  dbManager = new TestDatabaseManager(app.getPath('userData'));
-  lastDbStatus = dbManager.runHealthCheck();
+  appDb = new AppDatabase(app.getPath('userData'));
+  lastDbStatus = appDb.runHealthCheck();
+
+  reviewPool = new ReviewPool();
 
   liveController = new LiveEngineController({
     onAnalysisUpdate: (snapshot: AnalysisSnapshot) => {
@@ -149,10 +208,10 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.DIAGNOSTICS_RUN_DB_CHECK, (): DbStatus => {
-    if (!dbManager) {
-      dbManager = new TestDatabaseManager(app.getPath('userData'));
+    if (!appDb) {
+      appDb = new AppDatabase(app.getPath('userData'));
     }
-    lastDbStatus = dbManager.runHealthCheck();
+    lastDbStatus = appDb.runHealthCheck();
     broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, getDiagnosticsState());
     return lastDbStatus;
   });
@@ -228,6 +287,167 @@ function registerIpcHandlers(): void {
     }
     return getDiagnosticsState();
   });
+
+  ipcMain.handle(IPC_CHANNELS.REVIEW_LIST, (): SavedReviewListItem[] => {
+    return appDb ? appDb.listReviews() : [];
+  });
+
+  ipcMain.handle(IPC_CHANNELS.REVIEW_LOAD, (_event, rawId: unknown): SavedReviewRecord | null => {
+    if (typeof rawId !== 'number' || !Number.isSafeInteger(rawId) || rawId < 1) {
+      return null;
+    }
+    return appDb ? appDb.getReviewById(rawId) : null;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.REVIEW_CANCEL, (): void => {
+    reviewPool?.cancel();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.REVIEW_START, (_event, rawPayload: unknown): StartReviewAck => {
+    const req = validateStartReviewPayload(rawPayload);
+    if (!req) {
+      return {
+        accepted: false,
+        reviewRequestId: 0,
+        error: 'Invalid review request payload.'
+      };
+    }
+
+    if (!liveController || !reviewPool || !appDb) {
+      return {
+        accepted: false,
+        reviewRequestId: req.reviewRequestId,
+        error: 'Review services are not initialized.'
+      };
+    }
+
+    if (reviewPool.isActive()) {
+      return {
+        accepted: false,
+        reviewRequestId: req.reviewRequestId,
+        error: 'A game review is already running.'
+      };
+    }
+
+    const identity = liveController.getIdentity();
+    const binaryPath = identity.binaryPath;
+    if (!binaryPath) {
+      return {
+        accepted: false,
+        reviewRequestId: req.reviewRequestId,
+        error: 'Stockfish binary is missing. Select an engine binary in Diagnostics first.'
+      };
+    }
+
+    let parsed;
+    try {
+      parsed = parsePgnForReview(req.pgn);
+    } catch (err) {
+      return {
+        accepted: false,
+        reviewRequestId: req.reviewRequestId,
+        error: err instanceof Error ? err.message : 'Invalid PGN.'
+      };
+    }
+
+    const nodes = REVIEW_PRESET_NODES[req.preset];
+    const threads = defaultThreadCount();
+    const source = req.source ?? 'paste';
+    const sourceId =
+      req.sourceId ??
+      createHash('sha256').update(parsed.pgn).digest('hex').slice(0, 24);
+
+    liveController.pause();
+
+    const pool = reviewPool;
+    const db = appDb;
+    const engineName = identity.idName ?? 'Stockfish 19';
+    const total = parsed.tasks.length;
+
+    broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+      reviewRequestId: req.reviewRequestId,
+      completed: 0,
+      total,
+      percent: 0,
+      status: 'running'
+    });
+
+    void pool
+      .runReview({
+        binaryPath,
+        tasks: parsed.tasks,
+        nodes,
+        threads,
+        onProgress: (prog) => {
+          broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+            reviewRequestId: req.reviewRequestId,
+            completed: prog.completed,
+            total: prog.total,
+            percent: prog.percent,
+            status: 'running'
+          });
+        }
+      })
+      .then((positions) => {
+        const saved = db.saveReview({
+          game: {
+            source,
+            sourceId,
+            pgn: parsed.pgn,
+            white: parsed.white,
+            black: parsed.black,
+            result: parsed.result,
+            eco: '',
+            opening: '',
+            playedAt: parsed.playedAt
+          },
+          engine: engineName,
+          nodes,
+          positions
+        });
+
+        lastDbStatus = db.runHealthCheck();
+        broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, getDiagnosticsState());
+        broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+          reviewRequestId: req.reviewRequestId,
+          completed: total,
+          total,
+          percent: 100,
+          status: 'completed',
+          savedReviewId: saved.id
+        });
+        broadcastToRenderer<SavedReviewRecord>(IPC_CHANNELS.REVIEW_ON_COMPLETE, saved);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof ReviewCancelledError) {
+          broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+            reviewRequestId: req.reviewRequestId,
+            completed: 0,
+            total,
+            percent: 0,
+            status: 'cancelled'
+          });
+          return;
+        }
+        broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+          reviewRequestId: req.reviewRequestId,
+          completed: 0,
+          total,
+          percent: 0,
+          status: 'error',
+          error: err instanceof Error ? err.message : 'Review failed.'
+        });
+      })
+      .finally(() => {
+        liveController?.resume();
+      });
+
+    return {
+      accepted: true,
+      reviewRequestId: req.reviewRequestId,
+      error: null
+    };
+  });
 }
 
 function configureSecurity(): void {
@@ -267,11 +487,11 @@ function createMainWindow(): void {
   const preloadPath = path.join(__dirname, 'preload.js');
 
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 820,
-    minWidth: 920,
-    minHeight: 640,
-    backgroundColor: '#262421',
+    width: 1280,
+    height: 860,
+    minWidth: 960,
+    minHeight: 680,
+    backgroundColor: '#060911',
     title: 'Chess Review Pro',
     webPreferences: {
       preload: preloadPath,
@@ -287,7 +507,6 @@ function createMainWindow(): void {
   if (devUrl) {
     void mainWindow.loadURL(devUrl);
   } else {
-    // dist-electron/electron/main.js -> ../../dist/index.html
     const indexHtml = path.join(__dirname, '..', '..', 'dist', 'index.html');
     void mainWindow.loadFile(indexHtml);
   }
@@ -311,8 +530,9 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  reviewPool?.cancel();
   liveController?.dispose();
-  dbManager?.close();
+  appDb?.close();
 });
 
 app.on('window-all-closed', () => {

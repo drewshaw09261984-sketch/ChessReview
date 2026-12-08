@@ -177,3 +177,97 @@ export interface DiagnosticsState {
   hashMb: number;
   db: DbStatus | null;
 }
+
+export type ReviewPreset = 'fast' | 'standard' | 'deep';
+
+export const REVIEW_PRESET_NODES: Record<ReviewPreset, number> = {
+  fast: 250_000,
+  standard: 1_000_000,
+  deep: 4_000_000
+};
+
+export type GamePhase = 'opening' | 'middlegame' | 'endgame';
+
+export type MoveClassCounts = Record<MoveClass, number>;
+
+export interface SideSummary {
+  accuracy: number;
+  eloEstimate: number | null;
+  moveCount: number;
+  phaseAccuracy: Record<GamePhase, number | null>;
+  counts: MoveClassCounts;
+}
+
+export interface ReviewSummary {
+  eco: string;
+  opening: string;
+  white: SideSummary;
+  black: SideSummary;
+}
+
+export interface PositionAnalysisRecord {
+  ply: number; // 0 = start
+  fen: string;
+  moveUci: string | null; // null at ply 0
+  bestScore: Score;
+  bestPv: string[];
+  secondScore: Score | null;
+  terminal?: TerminalState | null;
+}
+
+export interface StoredPositionRow extends PositionAnalysisRecord {
+  classification: MoveClass | null;
+  accuracy: number | null;
+}
+
+export interface GameRecord {
+  id: number;
+  source: string;
+  sourceId: string;
+  pgn: string;
+  white: string;
+  black: string;
+  result: string;
+  eco: string;
+  opening: string;
+  playedAt: string;
+}
+
+export interface SavedReviewRecord {
+  id: number;
+  gameId: number;
+  game: GameRecord;
+  engine: string;
+  nodes: number;
+  classifierVersion: number;
+  whiteAcc: number;
+  blackAcc: number;
+  summary: ReviewSummary;
+  positions: StoredPositionRow[];
+  createdAt: string;
+}
+
+export interface SavedReviewListItem {
+  id: number;
+  gameId: number;
+  white: string;
+  black: string;
+  result: string;
+  eco: string;
+  opening: string;
+  nodes: number;
+  classifierVersion: number;
+  whiteAcc: number;
+  blackAcc: number;
+  createdAt: string;
+}
+
+export interface ReviewProgressEvent {
+  reviewRequestId: number;
+  completed: number;
+  total: number;
+  percent: number;
+  status: 'running' | 'completed' | 'cancelled' | 'error';
+  savedReviewId?: number;
+  error?: string;
+}

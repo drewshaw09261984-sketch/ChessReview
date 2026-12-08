@@ -1,6 +1,16 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import { IPC_CHANNELS, type AnalyzeRequest, type ChessReviewApi } from '../shared/ipc';
-import type { AnalysisSnapshot, DiagnosticsState } from '../shared/types';
+import {
+  IPC_CHANNELS,
+  type AnalyzeRequest,
+  type ChessReviewApi,
+  type StartReviewRequest
+} from '../shared/ipc';
+import type {
+  AnalysisSnapshot,
+  DiagnosticsState,
+  ReviewProgressEvent,
+  SavedReviewRecord
+} from '../shared/types';
 
 const api: ChessReviewApi = {
   getDiagnosticsState: () => ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS_GET_STATE),
@@ -25,6 +35,28 @@ const api: ChessReviewApi = {
     ipcRenderer.on(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, handler);
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, handler);
+    };
+  },
+  startReview: (request: StartReviewRequest) => ipcRenderer.invoke(IPC_CHANNELS.REVIEW_START, request),
+  cancelReview: () => ipcRenderer.invoke(IPC_CHANNELS.REVIEW_CANCEL),
+  listReviews: () => ipcRenderer.invoke(IPC_CHANNELS.REVIEW_LIST),
+  loadReview: (reviewId: number) => ipcRenderer.invoke(IPC_CHANNELS.REVIEW_LOAD, reviewId),
+  onReviewProgress: (listener) => {
+    const handler = (_event: IpcRendererEvent, event: ReviewProgressEvent) => {
+      listener(event);
+    };
+    ipcRenderer.on(IPC_CHANNELS.REVIEW_ON_PROGRESS, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.REVIEW_ON_PROGRESS, handler);
+    };
+  },
+  onReviewComplete: (listener) => {
+    const handler = (_event: IpcRendererEvent, review: SavedReviewRecord) => {
+      listener(review);
+    };
+    ipcRenderer.on(IPC_CHANNELS.REVIEW_ON_COMPLETE, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.REVIEW_ON_COMPLETE, handler);
     };
   }
 };

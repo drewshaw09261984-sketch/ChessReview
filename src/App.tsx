@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Cpu, LayoutGrid } from 'lucide-react';
 import { isAnalysisCurrent } from '../shared/boardSync';
 import {
+  buildMoveTreeFromPositions,
   createMoveTree,
   cycleVariation,
   deleteVariation,
+  exportMainLineToPgn,
   getCurrentNode,
+  getPathToNode,
   getPly,
   getUciHistoryToNode,
   goBack,
@@ -18,13 +21,23 @@ import {
   setNodeClassification,
   type MoveTreeState
 } from '../shared/moveTree';
-import type { AnalysisSnapshot, DbStatus, DiagnosticsState } from '../shared/types';
+import { detectGameOpening } from '../shared/openings';
+import type {
+  AnalysisSnapshot,
+  DbStatus,
+  DiagnosticsState,
+  ReviewPreset,
+  ReviewProgressEvent,
+  SavedReviewListItem,
+  SavedReviewRecord
+} from '../shared/types';
 import { formatScore, scoreToWhiteWinProb } from '../shared/winProb';
 import { soundEngine } from './audio/soundEngine';
 import { ChessBoardPanel } from './components/Board/ChessBoardPanel';
 import { Footer } from './components/Layout/Footer';
 import { DiagnosticsPanel, type StressTestResult } from './components/Review/DiagnosticsPanel';
 import { MoveList } from './components/Review/MoveList';
+import { ReviewSummary } from './components/Review/ReviewSummary';
 
 type ActiveTab = 'board' | 'diagnostics';
 
@@ -76,7 +89,14 @@ export function App() {
   const [muted, setMuted] = useState(false);
   const [boardRequestId, setBoardRequestId] = useState(0);
 
+  const [reviewPreset, setReviewPreset] = useState<ReviewPreset>('fast');
+  const [reviewProgress, setReviewProgress] = useState<ReviewProgressEvent | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [savedReviews, setSavedReviews] = useState<SavedReviewListItem[]>([]);
+  const [activeReview, setActiveReview] = useState<SavedReviewRecord | null>(null);
+
   const latestRequestIdRef = useRef(0);
+  const nextReviewReqIdRef = useRef(1);
   const stressStaleLinesRef = useRef(0);
   const stressStaleSnapshotsRef = useRef(0);
   const stressTargetIdRef = useRef<number | null>(null);
@@ -90,6 +110,11 @@ export function App() {
   );
   const currentPly = useMemo(() => getPly(tree.root, tree.currentId), [tree.root, tree.currentId]);
 
+  const liveOpening = useMemo(() => {
+    const path = getPathToNode(tree.root, tree.currentId);
+    return detectGameOpening(path.map((n) => n.fen));
+  }, [tree.root, tree.currentId]);
+
   const analyzePosition = useCallback(async (fen: string, moves: string[] = []): Promise<number> => {
     const nextId = latestRequestIdRef.current + 1;
     latestRequestIdRef.current = nextId;
@@ -101,6 +126,24 @@ export function App() {
     });
     return nextId;
   }, []);
+
+  const triggerBoardAnalysis = useCallback(
+    (nextTree: MoveTreeState) => {
+      const nextMoves = getUciHistoryToNode(nextTree.root, nextTree.currentId);
+      void analyzePosition(nextTree.root.fen, nextMoves);
+    },
+    [analyzePosition]
+  );
+
+  const applySavedReviewToBoard = useCallback(
+    (review: SavedReviewRecord) => {
+      setActiveReview(review);
+      const nextTree = buildMoveTreeFromPositions(review.positions);
+      setTree(nextTree);
+      triggerBoardAnalysis(nextTree);
+    },
+    [triggerBoardAnalysis]
+  );
 
   useEffect(() => {
     const unsubAnalysis = window.chessReview.onAnalysisUpdate((snapshot) => {
@@ -143,6 +186,19 @@ export function App() {
       setDiagnostics(state);
     });
 
+    const unsubReviewProgress = window.chessReview.onReviewProgress((event) => {
+      setReviewProgress(event);
+      if (event.status === 'error' && event.error) {
+        setReviewError(event.error);
+      }
+    });
+
+    const unsubReviewComplete = window.chessReview.onReviewComplete((saved) => {
+      setReviewError(null);
+      applySavedReviewToBoard(saved);
+      void window.chessReview.listReviews().then((list) => setSavedReviews(list));
+    });
+
     void window.chessReview.getDiagnosticsState().then((state) => {
       setDiagnostics(state);
       if (state.status !== 'missing') {
@@ -150,11 +206,23 @@ export function App() {
       }
     });
 
+    void window.chessReview.listReviews().then(async (list) => {
+      setSavedReviews(list);
+      if (list[0]) {
+        const latest = await window.chessReview.loadReview(list[0].id);
+        if (latest) {
+          applySavedReviewToBoard(latest);
+        }
+      }
+    });
+
     return () => {
       unsubAnalysis();
       unsubDiag();
+      unsubReviewProgress();
+      unsubReviewComplete();
     };
-  }, [analyzePosition]);
+  }, [analyzePosition, applySavedReviewToBoard]);
 
   // Cache live PV1 for the active board FEN so played moves matching PV1 earn a live `best` badge
   useEffect(() => {
@@ -164,15 +232,6 @@ export function App() {
       bestMoveByFenRef.current.set(currentNode.fen, pv1);
     }
   }, [analysis, boardRequestId, currentNode.fen, historyUci]);
-
-  // Keep Stockfish synchronized with current board position on navigation/play/delete
-  const triggerBoardAnalysis = useCallback(
-    (nextTree: MoveTreeState) => {
-      const nextMoves = getUciHistoryToNode(nextTree.root, nextTree.currentId);
-      void analyzePosition(nextTree.root.fen, nextMoves);
-    },
-    [analyzePosition]
-  );
 
   const handlePlayMove = useCallback(
     (move: { from: string; to: string; promotion?: string }): boolean => {
@@ -275,6 +334,7 @@ export function App() {
 
   const handleResetBoard = useCallback(() => {
     const fresh = createMoveTree(STARTPOS_FEN);
+    setActiveReview(null);
     setTree(fresh);
     triggerBoardAnalysis(fresh);
   }, [triggerBoardAnalysis]);
@@ -290,6 +350,48 @@ export function App() {
       return next;
     });
   }, []);
+
+  const startReviewWithPgn = useCallback(
+    async (pgn: string) => {
+      setReviewError(null);
+      const reqId = nextReviewReqIdRef.current++;
+      const ack = await window.chessReview.startReview({
+        reviewRequestId: reqId,
+        pgn,
+        preset: reviewPreset
+      });
+      if (!ack.accepted && ack.error) {
+        setReviewError(ack.error);
+      }
+    },
+    [reviewPreset]
+  );
+
+  const handleReviewBoardMoves = useCallback(() => {
+    const pgn = exportMainLineToPgn(tree.root);
+    void startReviewWithPgn(pgn);
+  }, [startReviewWithPgn, tree.root]);
+
+  const handleReviewPgn = useCallback(
+    (pgn: string) => {
+      void startReviewWithPgn(pgn);
+    },
+    [startReviewWithPgn]
+  );
+
+  const handleCancelReview = useCallback(() => {
+    void window.chessReview.cancelReview();
+  }, []);
+
+  const handleSelectSavedReview = useCallback(
+    async (reviewId: number) => {
+      const loaded = await window.chessReview.loadReview(reviewId);
+      if (loaded) {
+        applySavedReviewToBoard(loaded);
+      }
+    },
+    [applySavedReviewToBoard]
+  );
 
   // Keyboard shortcuts for Board view: F flip, arrow keys for ply & variation navigation
   useEffect(() => {
@@ -483,7 +585,7 @@ export function App() {
 
       {/* Main Content */}
       {activeTab === 'board' ? (
-        <main className="mx-auto grid w-full max-w-7xl flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.9fr)]">
+        <main className="mx-auto grid w-full max-w-7xl flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.95fr)]">
           <ChessBoardPanel
             fen={currentNode.fen}
             historyUci={historyUci}
@@ -507,6 +609,21 @@ export function App() {
           />
 
           <div className="flex min-h-[420px] flex-col gap-3">
+            <ReviewSummary
+              liveOpening={liveOpening}
+              preset={reviewPreset}
+              onChangePreset={setReviewPreset}
+              reviewProgress={reviewProgress}
+              reviewError={reviewError}
+              activeReview={activeReview}
+              savedReviews={savedReviews}
+              hasBoardMoves={tree.root.children.length > 0}
+              onReviewBoardMoves={handleReviewBoardMoves}
+              onReviewPgn={handleReviewPgn}
+              onCancelReview={handleCancelReview}
+              onSelectSavedReview={handleSelectSavedReview}
+            />
+
             {/* Compact Live Top-5 Lines Telemetry */}
             <section className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md">
               <div className="mb-2 flex items-center justify-between border-b border-cyan-400/15 pb-1.5 text-xs">
@@ -520,9 +637,11 @@ export function App() {
 
               {!boardAnalysisSynced || !analysis || analysis.lines.length === 0 ? (
                 <div className="py-3 text-center text-xs text-zinc-500">
-                  {diagnostics.status === 'missing'
-                    ? 'Stockfish binary missing — open Diagnostics to select binary.'
-                    : 'Calculating lines…'}
+                  {reviewProgress?.status === 'running'
+                    ? 'Live engine paused during full game review…'
+                    : diagnostics.status === 'missing'
+                      ? 'Stockfish binary missing — open Diagnostics to select binary.'
+                      : 'Calculating lines…'}
                 </div>
               ) : (
                 <div className="space-y-1">

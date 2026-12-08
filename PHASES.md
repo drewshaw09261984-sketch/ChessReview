@@ -19,10 +19,10 @@ Build in order. Rules and formulas live in `AGENTS.md`.
 **Gate:** play, branch, flip and navigate a 3-deep variation with bar and arrows in sync.
 
 ## 3. Review and persistence
-- [ ] Math and classifier as pure functions
-- [ ] Review pool with progress and cancel: Fast 250k / Standard 1M / Deep 4M nodes (benchmark, then tune)
-- [ ] Database and migrations; save every review
-- [ ] Summary: accuracy, Elo estimate, label counts, phase accuracy; opening banner
+- [x] Math and classifier as pure functions
+- [x] Review pool with progress and cancel: Fast 250k / Standard 1M / Deep 4M nodes (benchmark, then tune)
+- [x] Database and migrations; save every review
+- [x] Summary: accuracy, Elo estimate, label counts, phase accuracy; opening banner
 
 **Gate:** tests prove: allowing mate in a lost position = blunder; mating queen sacrifice from an equal position = brilliant; unpunished blunder = miss; 2.g4 in 1.f3 e5 2.g4 is not book. Same PGN twice gives identical grades. Reviews survive restart.
 

@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import type { MoveClass, MoveNode } from './types';
+import type { MoveClass, MoveNode, StoredPositionRow } from './types';
 
 export const DEFAULT_START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -350,4 +350,47 @@ export function isMainLineNode(root: MoveNode, nodeId: string): boolean {
     }
   }
   return path.length > 0;
+}
+
+export function buildMoveTreeFromPositions(positions: readonly StoredPositionRow[]): MoveTreeState {
+  if (positions.length === 0) {
+    return createMoveTree();
+  }
+
+  const sorted = [...positions].sort((a, b) => a.ply - b.ply);
+  const startFen = sorted[0]?.fen ?? DEFAULT_START_FEN;
+  let tree = createMoveTree(startFen);
+
+  for (let i = 1; i < sorted.length; i++) {
+    const pos = sorted[i]!;
+    if (!pos.moveUci) continue;
+    const res = playMove(tree, pos.moveUci, pos.classification ?? undefined);
+    if (res) {
+      tree = res.state;
+    }
+  }
+
+  return goToStart(tree);
+}
+
+export function exportMainLineToPgn(
+  root: MoveNode,
+  headers?: { white?: string; black?: string; result?: string }
+): string {
+  const chess = new Chess(root.fen);
+  if (headers?.white) chess.setHeader('White', headers.white);
+  if (headers?.black) chess.setHeader('Black', headers.black);
+  if (headers?.result) chess.setHeader('Result', headers.result);
+
+  let cursor = root.children[0];
+  while (cursor) {
+    const uci = cursor.uci;
+    chess.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length === 5 ? uci[4] : undefined
+    });
+    cursor = cursor.children[0];
+  }
+  return chess.pgn();
 }

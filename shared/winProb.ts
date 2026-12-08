@@ -25,6 +25,99 @@ export function scoreToWhiteWinProb(score: Score, terminal?: TerminalState | nul
   return 100 / (1 + Math.exp(WIN_PROB_COEFF * clamped));
 }
 
+export function scoreToMoverWinProb(
+  score: Score,
+  terminal: TerminalState | null | undefined,
+  moverColor: 'w' | 'b'
+): number {
+  const whiteWin = scoreToWhiteWinProb(score, terminal);
+  return moverColor === 'w' ? whiteWin : 100 - whiteWin;
+}
+
+export function isForcedMateAgainst(
+  score: Score,
+  terminal: TerminalState | null | undefined,
+  victimColor: 'w' | 'b'
+): boolean {
+  if (terminal?.outcome === 'checkmate') {
+    return terminal.winner !== null && terminal.winner !== victimColor;
+  }
+  if ('mate' in score) {
+    return victimColor === 'w' ? score.mate < 0 : score.mate > 0;
+  }
+  return false;
+}
+
+export function isForcedMateFor(
+  score: Score,
+  terminal: TerminalState | null | undefined,
+  sideColor: 'w' | 'b'
+): boolean {
+  if (terminal?.outcome === 'checkmate') {
+    return terminal.winner === sideColor;
+  }
+  if ('mate' in score) {
+    return sideColor === 'w' ? score.mate > 0 : score.mate < 0;
+  }
+  return false;
+}
+
+export function mateInMovesFor(score: Score, sideColor: 'w' | 'b'): number | null {
+  if (!('mate' in score) || score.mate === 0) return null;
+  if (sideColor === 'w' && score.mate > 0) return score.mate;
+  if (sideColor === 'b' && score.mate < 0) return Math.abs(score.mate);
+  return null;
+}
+
+export interface MoveWinProbMetrics {
+  before: number;
+  after: number;
+  alt: number;
+  delta: number;
+  playedPv1: boolean;
+}
+
+export function computeMoveWinProbMetrics(params: {
+  beforeScore: Score;
+  beforeTerminal?: TerminalState | null;
+  afterScore: Score;
+  afterTerminal?: TerminalState | null;
+  bestMoveUci: string | null;
+  secondScore: Score | null;
+  playedUci: string;
+  moverColor: 'w' | 'b';
+}): MoveWinProbMetrics {
+  const {
+    beforeScore,
+    beforeTerminal,
+    afterScore,
+    afterTerminal,
+    bestMoveUci,
+    secondScore,
+    playedUci,
+    moverColor
+  } = params;
+
+  const playedPv1 = bestMoveUci !== null && playedUci === bestMoveUci;
+  const before = scoreToMoverWinProb(beforeScore, beforeTerminal, moverColor);
+  const after = playedPv1 ? before : scoreToMoverWinProb(afterScore, afterTerminal, moverColor);
+  const delta = Math.max(0, before - after);
+
+  const alt = playedPv1
+    ? secondScore !== null
+      ? scoreToMoverWinProb(secondScore, null, moverColor)
+      : before
+    : before;
+
+  return {
+    before,
+    after,
+    alt,
+    delta,
+    playedPv1
+  };
+}
+
 export function formatScore(score: Score, terminal?: TerminalState | null): string {
   if (terminal) {
     if (terminal.outcome === 'checkmate') {
