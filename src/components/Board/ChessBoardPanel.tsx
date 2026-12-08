@@ -33,6 +33,7 @@ interface ChessBoardPanelProps {
   fen: string;
   historyUci: string[];
   currentNode: MoveNode;
+  preview?: { fen: string; lastMove: { from: string; to: string }; label: string } | null;
   analysis: AnalysisSnapshot | null;
   expectedRequestId: number;
   orientation: 'white' | 'black';
@@ -55,6 +56,7 @@ export function ChessBoardPanel({
   fen,
   historyUci,
   currentNode,
+  preview = null,
   analysis,
   expectedRequestId,
   orientation,
@@ -80,7 +82,8 @@ export function ChessBoardPanel({
     setPendingPromotion(null);
   }, [fen]);
 
-  const chess = useMemo(() => new Chess(fen), [fen]);
+  const displayFen = preview ? preview.fen : fen;
+  const chess = useMemo(() => new Chess(displayFen), [displayFen]);
 
   const legalTargetsByFrom = useMemo(() => {
     const map = new Map<string, Array<{ to: string; isCapture: boolean; isPromotion: boolean }>>();
@@ -118,8 +121,14 @@ export function ChessBoardPanel({
     [analysis, expectedRequestId, historyUci]
   );
 
-  const destinationBadge = useMemo(() => computeDestinationBadge(currentNode), [currentNode]);
-  const lastMoveSquares = useMemo(() => computeLastMoveSquares(currentNode), [currentNode]);
+  const destinationBadge = useMemo(
+    () => (preview ? null : computeDestinationBadge(currentNode)),
+    [currentNode, preview]
+  );
+  const lastMoveSquares = useMemo(
+    () => (preview ? preview.lastMove : computeLastMoveSquares(currentNode)),
+    [currentNode, preview]
+  );
 
   const tryMoveOrPromptPromotion = useCallback(
     (from: string, to: string): boolean => {
@@ -244,19 +253,21 @@ export function ChessBoardPanel({
   const boardOptions = useMemo<ChessboardOptions>(
     () => ({
       id: 'tactical-board',
-      position: fen,
+      position: displayFen,
       boardOrientation: orientation,
       showNotation: true,
       animationDurationInMs: 160,
       showAnimations: true,
-      allowDragging: true,
+      allowDragging: !preview,
       allowDrawingArrows: true,
       clearArrowsOnPositionChange: false,
-      arrows: arrows.map((a) => ({
-        startSquare: a.startSquare,
-        endSquare: a.endSquare,
-        color: a.color
-      })),
+      arrows: preview
+        ? []
+        : arrows.map((a) => ({
+            startSquare: a.startSquare,
+            endSquare: a.endSquare,
+            color: a.color
+          })),
       squareStyles,
       squareRenderer,
       boardStyle: {
@@ -285,7 +296,7 @@ export function ChessBoardPanel({
       onPieceDrop: handlePieceDrop,
       onSquareClick: handleSquareClick
     }),
-    [arrows, fen, handlePieceDrop, handleSquareClick, orientation, squareRenderer, squareStyles]
+    [arrows, displayFen, handlePieceDrop, handleSquareClick, orientation, preview, squareRenderer, squareStyles]
   );
 
   const handleSelectPromotion = useCallback(
@@ -304,6 +315,8 @@ export function ChessBoardPanel({
   return (
     <div
       data-testid="board-hud"
+      data-board-fen={displayFen}
+      data-preview-active={preview ? 'true' : 'false'}
       data-board-orientation={orientation}
       data-arrow-count={arrows.length}
       data-arrow-roles={arrows.map((a) => `${a.role}:${a.startSquare}->${a.endSquare}`).join(',')}
@@ -323,7 +336,7 @@ export function ChessBoardPanel({
         <div className="mb-2 flex items-center justify-between px-1 text-[10px] font-semibold tracking-widest text-cyan-300/80 uppercase">
           <div className="flex items-center gap-2">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#00f0ff]" />
-            <span>TACTICAL GRID // FLAT-2D</span>
+            <span>{preview ? `PREVIEW // ${preview.label}` : 'TACTICAL GRID // FLAT-2D'}</span>
           </div>
           <span className="font-mono text-zinc-400">
             POV: {orientation.toUpperCase()} • {chess.turn() === 'w' ? 'WHITE TO MOVE' : 'BLACK TO MOVE'}

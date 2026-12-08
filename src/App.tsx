@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
 import { Activity, Cpu, LayoutGrid } from 'lucide-react';
 import { isAnalysisCurrent } from '../shared/boardSync';
+import { generateCoachFeedback, type CoachFeedback } from '../shared/coach';
 import {
   buildMoveTreeFromPositions,
   createMoveTree,
   cycleVariation,
   deleteVariation,
   exportMainLineToPgn,
+  findNode,
   getCurrentNode,
   getPathToNode,
   getPly,
@@ -16,6 +19,7 @@ import {
   goToEnd,
   goToNode,
   goToStart,
+  isMainLineNode,
   playMove,
   promoteVariation,
   setNodeClassification,
@@ -31,13 +35,15 @@ import type {
   SavedReviewListItem,
   SavedReviewRecord
 } from '../shared/types';
-import { formatScore, scoreToWhiteWinProb } from '../shared/winProb';
 import { soundEngine } from './audio/soundEngine';
 import { ChessBoardPanel } from './components/Board/ChessBoardPanel';
 import { Footer } from './components/Layout/Footer';
+import { CoachCard } from './components/Review/CoachCard';
 import { DiagnosticsPanel, type StressTestResult } from './components/Review/DiagnosticsPanel';
+import { EvalGraph } from './components/Review/EvalGraph';
 import { MoveList } from './components/Review/MoveList';
 import { ReviewSummary } from './components/Review/ReviewSummary';
+import { TopLinesPanel, type BoardPreviewPayload } from './components/Review/TopLinesPanel';
 
 type ActiveTab = 'board' | 'diagnostics';
 
@@ -70,10 +76,9 @@ const INITIAL_DIAGNOSTICS: DiagnosticsState = {
   db: null
 };
 
-function formatNodes(nodes: number): string {
-  if (nodes >= 1_000_000) return `${(nodes / 1_000_000).toFixed(1)}M`;
-  if (nodes >= 1_000) return `${(nodes / 1_000).toFixed(1)}k`;
-  return String(nodes);
+interface FollowUpPlaybackState {
+  frames: BoardPreviewPayload[];
+  stepIndex: number;
 }
 
 export function App() {
@@ -88,6 +93,9 @@ export function App() {
   const [showArrows, setShowArrows] = useState(true);
   const [muted, setMuted] = useState(false);
   const [boardRequestId, setBoardRequestId] = useState(0);
+
+  const [hoverPreview, setHoverPreview] = useState<BoardPreviewPayload | null>(null);
+  const [followUpPlayback, setFollowUpPlayback] = useState<FollowUpPlaybackState | null>(null);
 
   const [reviewPreset, setReviewPreset] = useState<ReviewPreset>('fast');
   const [reviewProgress, setReviewProgress] = useState<ReviewProgressEvent | null>(null);
@@ -115,6 +123,13 @@ export function App() {
     return detectGameOpening(path.map((n) => n.fen));
   }, [tree.root, tree.currentId]);
 
+  const boardAnalysisSynced = isAnalysisCurrent(analysis, boardRequestId, historyUci);
+
+  const clearPreviews = useCallback(() => {
+    setHoverPreview(null);
+    setFollowUpPlayback(null);
+  }, []);
+
   const analyzePosition = useCallback(async (fen: string, moves: string[] = []): Promise<number> => {
     const nextId = latestRequestIdRef.current + 1;
     latestRequestIdRef.current = nextId;
@@ -137,12 +152,13 @@ export function App() {
 
   const applySavedReviewToBoard = useCallback(
     (review: SavedReviewRecord) => {
+      clearPreviews();
       setActiveReview(review);
       const nextTree = buildMoveTreeFromPositions(review.positions);
       setTree(nextTree);
       triggerBoardAnalysis(nextTree);
     },
-    [triggerBoardAnalysis]
+    [clearPreviews, triggerBoardAnalysis]
   );
 
   useEffect(() => {
@@ -226,21 +242,156 @@ export function App() {
 
   // Cache live PV1 for the active board FEN so played moves matching PV1 earn a live `best` badge
   useEffect(() => {
-    if (!isAnalysisCurrent(analysis, boardRequestId, historyUci) || !analysis) return;
+    if (!boardAnalysisSynced || !analysis) return;
     const pv1 = analysis.lines.find((l) => l.multipv === 1)?.pv[0];
     if (pv1) {
       bestMoveByFenRef.current.set(currentNode.fen, pv1);
     }
-  }, [analysis, boardRequestId, currentNode.fen, historyUci]);
+  }, [analysis, boardAnalysisSynced, currentNode.fen]);
+
+  // Animated Show Follow-Up playback timer
+  useEffect(() => {
+    if (!followUpPlayback) return;
+    if (followUpPlayback.stepIndex >= followUpPlayback.frames.length - 1) {
+      const doneTimer = setTimeout(() => {
+        setFollowUpPlayback(null);
+      }, 900);
+      return () => clearTimeout(doneTimer);
+    }
+
+    const stepTimer = setTimeout(() => {
+      setFollowUpPlayback((prev) =>
+        prev && prev.stepIndex < prev.frames.length - 1
+          ? { ...prev, stepIndex: prev.stepIndex + 1 }
+          : null
+      );
+    }, 650);
+    return () => clearTimeout(stepTimer);
+  }, [followUpPlayback]);
+
+  // Clear previews whenever active ply changes
+  useEffect(() => {
+    clearPreviews();
+  }, [tree.currentId, clearPreviews]);
+
+  // Compute Coach feedback synced to currentPly
+  const { coachFeedback, coachAccuracy } = useMemo<{
+    coachFeedback: CoachFeedback;
+    coachAccuracy: number | null;
+  }>(() => {
+    const onMainLine = isMainLineNode(tree.root, currentNode.id);
+    const revPosCurr = onMainLine && activeReview ? activeReview.positions[currentPly] : undefined;
+    const revPosPrev =
+      onMainLine && activeReview && currentPly > 0
+        ? activeReview.positions[currentPly - 1]
+        : undefined;
+
+    if (revPosCurr && revPosPrev && currentPly > 0) {
+      return {
+        coachAccuracy: revPosCurr.accuracy,
+        coachFeedback: generateCoachFeedback({
+          ply: currentPly,
+          fenBefore: revPosPrev.fen,
+          fenAfter: revPosCurr.fen,
+          moveUci: currentNode.uci,
+          moveSan: currentNode.san,
+          classification: currentNode.classification ?? revPosCurr.classification,
+          beforeScore: revPosPrev.bestScore,
+          beforeTerminal: revPosPrev.terminal,
+          afterScore: revPosCurr.bestScore,
+          afterTerminal: revPosCurr.terminal,
+          bestPv: revPosPrev.bestPv,
+          secondScore: revPosPrev.secondScore,
+          afterBestPv: revPosCurr.bestPv
+        })
+      };
+    }
+
+    const parentNode = currentNode.parentId ? findNode(tree.root, currentNode.parentId) : null;
+    const liveBestPv = boardAnalysisSynced ? analysis?.lines[0]?.pv ?? [] : [];
+    const liveScore = boardAnalysisSynced
+      ? analysis?.lines[0]?.score ?? { cp: 0 }
+      : revPosCurr?.bestScore ?? { cp: 0 };
+
+    if (!parentNode || currentPly === 0) {
+      return {
+        coachAccuracy: null,
+        coachFeedback: generateCoachFeedback({
+          ply: 0,
+          fenBefore: currentNode.fen,
+          fenAfter: currentNode.fen,
+          moveUci: '',
+          moveSan: '',
+          beforeScore: liveScore,
+          afterScore: liveScore,
+          bestPv: liveBestPv,
+          secondScore: null,
+          afterBestPv: liveBestPv
+        })
+      };
+    }
+
+    const cachedBest = bestMoveByFenRef.current.get(parentNode.fen);
+    return {
+      coachAccuracy: null,
+      coachFeedback: generateCoachFeedback({
+        ply: currentPly,
+        fenBefore: parentNode.fen,
+        fenAfter: currentNode.fen,
+        moveUci: currentNode.uci,
+        moveSan: currentNode.san,
+        classification: currentNode.classification,
+        beforeScore: liveScore,
+        afterScore: liveScore,
+        bestPv: cachedBest ? [cachedBest] : [currentNode.uci],
+        secondScore: null,
+        afterBestPv: liveBestPv
+      })
+    };
+  }, [activeReview, analysis, boardAnalysisSynced, currentNode, currentPly, tree.root]);
+
+  const handleToggleFollowUp = useCallback(() => {
+    if (followUpPlayback) {
+      setFollowUpPlayback(null);
+      return;
+    }
+
+    const followUp = coachFeedback.followUp;
+    if (!followUp || followUp.movesUci.length === 0) return;
+
+    const chess = new Chess(followUp.startFen);
+    const frames: BoardPreviewPayload[] = [];
+    for (let i = 0; i < followUp.movesUci.length; i++) {
+      const uci = followUp.movesUci[i]!;
+      const san = followUp.movesSan[i] ?? uci;
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const promotion = uci.length === 5 ? uci[4] : undefined;
+      try {
+        chess.move(promotion ? { from, to, promotion } : { from, to });
+        frames.push({
+          fen: chess.fen(),
+          lastMove: { from, to },
+          label: `Follow-up (${i + 1}/${followUp.movesUci.length}): ${san}`
+        });
+      } catch {
+        break;
+      }
+    }
+
+    if (frames.length > 0) {
+      setHoverPreview(null);
+      setFollowUpPlayback({ frames, stepIndex: 0 });
+    }
+  }, [coachFeedback.followUp, followUpPlayback]);
 
   const handlePlayMove = useCallback(
     (move: { from: string; to: string; promotion?: string }): boolean => {
       const parentNode = getCurrentNode(tree);
       const uciAttempt = `${move.from}${move.to}${move.promotion ?? ''}`;
       const knownBest =
-        (isAnalysisCurrent(analysis, boardRequestId, historyUci)
-          ? analysis?.lines.find((l) => l.multipv === 1)?.pv[0]
-          : undefined) ?? bestMoveByFenRef.current.get(parentNode.fen);
+        (boardAnalysisSynced ? analysis?.lines.find((l) => l.multipv === 1)?.pv[0] : undefined) ??
+        bestMoveByFenRef.current.get(parentNode.fen);
 
       const badge = knownBest && knownBest === uciAttempt ? 'best' : undefined;
       const result = playMove(tree, move, badge);
@@ -251,7 +402,39 @@ export function App() {
       triggerBoardAnalysis(result.state);
       return true;
     },
-    [analysis, boardRequestId, historyUci, tree, triggerBoardAnalysis]
+    [analysis, boardAnalysisSynced, tree, triggerBoardAnalysis]
+  );
+
+  const handleAddVariationMoves = useCallback(
+    (movesUci: string[]) => {
+      if (movesUci.length === 0) return;
+      clearPreviews();
+      let nextTree = tree;
+      let lastSound: 'move' | 'capture' | 'check' | 'castle' | 'promote' | 'end' = 'move';
+
+      for (let i = 0; i < movesUci.length; i++) {
+        const uci = movesUci[i]!;
+        const parentNode = getCurrentNode(nextTree);
+        const isFirst = i === 0;
+        const knownBest =
+          isFirst && boardAnalysisSynced
+            ? analysis?.lines.find((l) => l.multipv === 1)?.pv[0]
+            : bestMoveByFenRef.current.get(parentNode.fen);
+        const badge = knownBest && knownBest === uci ? 'best' : undefined;
+
+        const res = playMove(nextTree, uci, badge);
+        if (!res) break;
+        nextTree = res.state;
+        lastSound = res.sound;
+      }
+
+      if (nextTree !== tree) {
+        soundEngine.play(lastSound);
+        setTree(nextTree);
+        triggerBoardAnalysis(nextTree);
+      }
+    },
+    [analysis, boardAnalysisSynced, clearPreviews, tree, triggerBoardAnalysis]
   );
 
   const handleSelectNode = useCallback(
@@ -263,6 +446,19 @@ export function App() {
       }
     },
     [tree, triggerBoardAnalysis]
+  );
+
+  const handleSelectGraphPly = useCallback(
+    (targetPly: number) => {
+      let cursor = tree.root;
+      for (let i = 0; i < targetPly; i++) {
+        const nextChild = cursor.children[0];
+        if (!nextChild) break;
+        cursor = nextChild;
+      }
+      handleSelectNode(cursor.id);
+    },
+    [handleSelectNode, tree.root]
   );
 
   const handleGoStart = useCallback(() => {
@@ -333,11 +529,12 @@ export function App() {
   );
 
   const handleResetBoard = useCallback(() => {
+    clearPreviews();
     const fresh = createMoveTree(STARTPOS_FEN);
     setActiveReview(null);
     setTree(fresh);
     triggerBoardAnalysis(fresh);
-  }, [triggerBoardAnalysis]);
+  }, [clearPreviews, triggerBoardAnalysis]);
 
   const handleFlip = useCallback(() => {
     setOrientation((prev) => (prev === 'white' ? 'black' : 'white'));
@@ -534,7 +731,8 @@ export function App() {
     setDiagnostics(state);
   }, []);
 
-  const boardAnalysisSynced = isAnalysisCurrent(analysis, boardRequestId, historyUci);
+  const activePreview =
+    hoverPreview ?? (followUpPlayback ? followUpPlayback.frames[followUpPlayback.stepIndex] ?? null : null);
 
   return (
     <div className="flex min-h-screen flex-col text-zinc-100">
@@ -586,27 +784,36 @@ export function App() {
       {/* Main Content */}
       {activeTab === 'board' ? (
         <main className="mx-auto grid w-full max-w-7xl flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.95fr)]">
-          <ChessBoardPanel
-            fen={currentNode.fen}
-            historyUci={historyUci}
-            currentNode={currentNode}
-            analysis={analysis}
-            expectedRequestId={boardRequestId}
-            orientation={orientation}
-            showArrows={showArrows}
-            muted={muted}
-            canGoBack={currentNode.parentId !== null}
-            canGoForward={currentNode.children.length > 0}
-            onPlayMove={handlePlayMove}
-            onFlip={handleFlip}
-            onToggleArrows={() => setShowArrows((s) => !s)}
-            onToggleMute={handleToggleMute}
-            onGoStart={handleGoStart}
-            onGoBack={handleGoBack}
-            onGoForward={handleGoForward}
-            onGoEnd={handleGoEnd}
-            onResetBoard={handleResetBoard}
-          />
+          <div className="flex flex-col gap-3">
+            <ChessBoardPanel
+              fen={currentNode.fen}
+              historyUci={historyUci}
+              currentNode={currentNode}
+              preview={activePreview}
+              analysis={analysis}
+              expectedRequestId={boardRequestId}
+              orientation={orientation}
+              showArrows={showArrows}
+              muted={muted}
+              canGoBack={currentNode.parentId !== null}
+              canGoForward={currentNode.children.length > 0}
+              onPlayMove={handlePlayMove}
+              onFlip={handleFlip}
+              onToggleArrows={() => setShowArrows((s) => !s)}
+              onToggleMute={handleToggleMute}
+              onGoStart={handleGoStart}
+              onGoBack={handleGoBack}
+              onGoForward={handleGoForward}
+              onGoEnd={handleGoEnd}
+              onResetBoard={handleResetBoard}
+            />
+
+            <EvalGraph
+              positions={activeReview?.positions ?? []}
+              currentPly={currentPly}
+              onSelectPly={handleSelectGraphPly}
+            />
+          </div>
 
           <div className="flex min-h-[420px] flex-col gap-3">
             <ReviewSummary
@@ -624,61 +831,27 @@ export function App() {
               onSelectSavedReview={handleSelectSavedReview}
             />
 
-            {/* Compact Live Top-5 Lines Telemetry */}
-            <section className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md">
-              <div className="mb-2 flex items-center justify-between border-b border-cyan-400/15 pb-1.5 text-xs">
-                <span className="font-semibold tracking-wider text-cyan-300 uppercase">
-                  Live Top 5 Engine Lines
-                </span>
-                <span className="font-mono text-[11px] text-zinc-400">
-                  Ply {currentPly} • Req #{boardRequestId}
-                </span>
-              </div>
+            <CoachCard
+              ply={currentPly}
+              classification={currentNode.classification ?? null}
+              accuracy={coachAccuracy}
+              feedback={coachFeedback}
+              isPlayingFollowUp={followUpPlayback !== null}
+              followUpStepIndex={followUpPlayback?.stepIndex ?? 0}
+              onToggleFollowUp={handleToggleFollowUp}
+            />
 
-              {!boardAnalysisSynced || !analysis || analysis.lines.length === 0 ? (
-                <div className="py-3 text-center text-xs text-zinc-500">
-                  {reviewProgress?.status === 'running'
-                    ? 'Live engine paused during full game review…'
-                    : diagnostics.status === 'missing'
-                      ? 'Stockfish binary missing — open Diagnostics to select binary.'
-                      : 'Calculating lines…'}
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  {analysis.lines.map((line) => {
-                    const winPct = scoreToWhiteWinProb(line.score, analysis.terminal);
-                    const evalText = formatScore(line.score, analysis.terminal);
-                    return (
-                      <div
-                        key={line.multipv}
-                        className="flex items-center gap-2 rounded-md border border-white/5 bg-[#060911]/75 px-2 py-1 text-xs"
-                      >
-                        <span className="w-5 font-mono text-[11px] text-cyan-300/75">
-                          #{line.multipv}
-                        </span>
-                        <span
-                          className={`w-14 rounded px-1.5 py-0.5 text-center font-mono text-[11px] font-bold ${
-                            winPct >= 55
-                              ? 'bg-slate-100 text-slate-900'
-                              : winPct <= 45
-                                ? 'bg-slate-800 text-zinc-100'
-                                : 'bg-slate-600 text-zinc-100'
-                          }`}
-                        >
-                          {evalText}
-                        </span>
-                        <span className="w-16 font-mono text-[10px] text-zinc-400">
-                          d{line.depth} • {formatNodes(line.nodes)}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-200">
-                          {line.pv.length > 0 ? line.pv.join(' ') : '(terminal)'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+            <TopLinesPanel
+              fen={currentNode.fen}
+              ply={currentPly}
+              requestId={boardRequestId}
+              analysis={analysis}
+              isSynced={boardAnalysisSynced}
+              isReviewRunning={reviewProgress?.status === 'running'}
+              isEngineMissing={diagnostics.status === 'missing'}
+              onHoverPreview={setHoverPreview}
+              onAddVariation={handleAddVariationMoves}
+            />
 
             <div className="flex-1">
               <MoveList

@@ -60,6 +60,43 @@ function formatAcc(val: number | null): string {
   return `${val.toFixed(1)}%`;
 }
 
+function BeveledAccuracyGauge({ accuracy, isWhite }: { accuracy: number; isWhite: boolean }) {
+  const radius = 17;
+  const circ = 2 * Math.PI * radius;
+  const pct = Math.max(0, Math.min(100, accuracy));
+  const offset = circ * (1 - pct / 100);
+  const strokeColor = isWhite ? '#00f0ff' : '#38bdf8';
+
+  return (
+    <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-cyan-400/30 bg-[#060911] shadow-[inset_0_2px_6px_rgba(0,0,0,0.85),0_0_12px_rgba(0,240,255,0.12)]">
+      <svg className="h-10 w-10 -rotate-90" viewBox="0 0 44 44">
+        <circle
+          cx="22"
+          cy="22"
+          r={radius}
+          fill="none"
+          stroke="rgba(148,163,184,0.18)"
+          strokeWidth="3.5"
+        />
+        <circle
+          cx="22"
+          cy="22"
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="3.5"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+        />
+      </svg>
+      <span className="absolute font-mono text-[10px] font-bold text-zinc-100">
+        {pct.toFixed(0)}
+      </span>
+    </div>
+  );
+}
+
 export function ReviewSummary({
   liveOpening,
   preset,
@@ -280,13 +317,16 @@ export function ReviewSummary({
                 key={entry.isWhite ? 'white' : 'black'}
                 className="rounded-xl border border-white/10 bg-[#060911]/85 p-2.5"
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-xs font-semibold text-zinc-200">
-                    {entry.isWhite ? '⬜' : '⬛'} {entry.label}
-                  </span>
-                  <span className="font-mono text-sm font-bold text-cyan-200">
-                    {entry.side.accuracy.toFixed(1)}%
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  <BeveledAccuracyGauge accuracy={entry.side.accuracy} isWhite={entry.isWhite} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-semibold text-zinc-200">
+                      {entry.isWhite ? '⬜' : '⬛'} {entry.label}
+                    </div>
+                    <div className="font-mono text-xs font-bold text-cyan-200">
+                      {entry.side.accuracy.toFixed(1)}%
+                    </div>
+                  </div>
                 </div>
 
                 {entry.side.eloEstimate !== null && (

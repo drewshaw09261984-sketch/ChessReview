@@ -27,9 +27,9 @@ Build in order. Rules and formulas live in `AGENTS.md`.
 **Gate:** tests prove: allowing mate in a lost position = blunder; mating queen sacrifice from an equal position = brilliant; unpunished blunder = miss; 2.g4 in 1.f3 e5 2.g4 is not book. Same PGN twice gives identical grades. Reviews survive restart.
 
 ## 4. Analysis panels
-- [ ] Top 5: eval, SAN, depth/nodes; hover previews without editing the tree; click adds a variation
-- [ ] Eval graph with blunder markers and click-to-jump
-- [ ] Coach card with animated "Show Follow-Up"
+- [x] Top 5: eval, SAN, depth/nodes; hover previews without editing the tree; click adds a variation
+- [x] Eval graph with blunder markers and click-to-jump
+- [x] Coach card with animated "Show Follow-Up"
 
 **Gate:** board, bar, graph, lines and coach always show the same ply.
 
