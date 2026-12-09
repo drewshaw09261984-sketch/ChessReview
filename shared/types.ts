@@ -298,3 +298,58 @@ export interface ImportResult {
   fen?: string;
   error: string | null;
 }
+
+export type BoardThemeId = 'tournament_green' | 'walnut' | 'slate_blue' | 'midnight';
+export type PieceStyleId = 'classic' | 'tactical_cyan' | 'high_contrast';
+
+export interface AppSettings {
+  threads: number;
+  hashMb: number;
+  reviewPreset: ReviewPreset;
+  boardTheme: BoardThemeId;
+  pieceStyle: PieceStyleId;
+}
+
+export interface BoardThemeColors {
+  id: BoardThemeId;
+  name: string;
+  light: string;
+  dark: string;
+  lightNotation: string;
+  darkNotation: string;
+}
+
+export const BOARD_THEMES: Record<BoardThemeId, BoardThemeColors> = {
+  tournament_green: {
+    id: 'tournament_green',
+    name: 'Tournament Green',
+    light: '#e8ebce',
+    dark: '#6e9453',
+    lightNotation: '#4f6d3a',
+    darkNotation: '#e8ebce'
+  },
+  walnut: {
+    id: 'walnut',
+    name: 'Walnut',
+    light: '#dcc4a1',
+    dark: '#8a5a36',
+    lightNotation: '#5b391e',
+    darkNotation: '#dcc4a1'
+  },
+  slate_blue: {
+    id: 'slate_blue',
+    name: 'Slate Blue',
+    light: '#7b8fa8',
+    dark: '#253247',
+    lightNotation: '#0f172a',
+    darkNotation: '#94a3b8'
+  },
+  midnight: {
+    id: 'midnight',
+    name: 'Midnight',
+    light: '#475569',
+    dark: '#0f172a',
+    lightNotation: '#090d16',
+    darkNotation: '#94a3b8'
+  }
+};

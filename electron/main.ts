@@ -1,22 +1,30 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
+import { validatePositionInput } from '../shared/fenValidation';
 import {
   IPC_CHANNELS,
   type AnalyzeAck,
   type AnalyzeRequest,
+  type DrillEvaluateRequest,
+  type DrillEvaluateResponse,
   type StartReviewAck,
   type StartReviewRequest
 } from '../shared/ipc';
+import { evaluateRetryMoveWithScores } from '../shared/retryDrill';
 import {
   REVIEW_PRESET_NODES,
   type AnalysisSnapshot,
+  type AppSettings,
+  type BoardThemeId,
   type DbStatus,
   type DiagnosticsState,
   type GameRecord,
   type ImportResult,
   type LibraryGameItem,
+  type PieceStyleId,
   type ReviewPreset,
   type ReviewProgressEvent,
   type SavedReviewListItem,
@@ -184,17 +192,25 @@ function initializeServices(): void {
   importClient = new SerializedImportHttpClient();
   reviewPool = new ReviewPool();
 
-  liveController = new LiveEngineController({
-    onAnalysisUpdate: (snapshot: AnalysisSnapshot) => {
-      broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_ANALYSIS_UPDATE, snapshot);
+  const initialSettings = appDb.getAppSettings(defaultThreadCount());
+
+  liveController = new LiveEngineController(
+    {
+      onAnalysisUpdate: (snapshot: AnalysisSnapshot) => {
+        broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_ANALYSIS_UPDATE, snapshot);
+      },
+      onDiagnosticsUpdate: (state: DiagnosticsState) => {
+        broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, {
+          ...state,
+          db: lastDbStatus
+        });
+      }
     },
-    onDiagnosticsUpdate: (state: DiagnosticsState) => {
-      broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, {
-        ...state,
-        db: lastDbStatus
-      });
+    {
+      threads: initialSettings.threads,
+      hashMb: initialSettings.hashMb
     }
-  });
+  );
 
   const discovery = discoverEngineBinary({
     isPackaged: app.isPackaged,
@@ -359,7 +375,7 @@ function registerIpcHandlers(): void {
     }
 
     const nodes = REVIEW_PRESET_NODES[req.preset];
-    const threads = defaultThreadCount();
+    const threads = appDb.getAppSettings(defaultThreadCount()).threads;
     const source = req.source ?? 'paste';
     const sourceId =
       req.sourceId ??
@@ -570,6 +586,171 @@ function registerIpcHandlers(): void {
         return null;
       }
       return appDb ? appDb.loadGameWithLatestReview(rawId) : null;
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_GET, (): AppSettings => {
+    const defThreads = defaultThreadCount();
+    return appDb
+      ? appDb.getAppSettings(defThreads)
+      : {
+          threads: defThreads,
+          hashMb: 128,
+          reviewPreset: 'fast',
+          boardTheme: 'slate_blue',
+          pieceStyle: 'classic'
+        };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_UPDATE, (_event, rawNext: unknown): AppSettings => {
+    const defThreads = defaultThreadCount();
+    const current = appDb
+      ? appDb.getAppSettings(defThreads)
+      : {
+          threads: defThreads,
+          hashMb: 128,
+          reviewPreset: 'fast' as ReviewPreset,
+          boardTheme: 'slate_blue' as BoardThemeId,
+          pieceStyle: 'classic' as PieceStyleId
+        };
+
+    if (!rawNext || typeof rawNext !== 'object') {
+      return current;
+    }
+
+    const obj = rawNext as Record<string, unknown>;
+    const maxCores = Math.max(1, os.cpus().length || 16);
+
+    const threads =
+      typeof obj.threads === 'number' && Number.isFinite(obj.threads)
+        ? Math.max(1, Math.min(maxCores, Math.floor(obj.threads)))
+        : current.threads;
+
+    const hashMb =
+      typeof obj.hashMb === 'number' && Number.isFinite(obj.hashMb)
+        ? Math.max(16, Math.min(4096, Math.floor(obj.hashMb)))
+        : current.hashMb;
+
+    const reviewPreset: ReviewPreset =
+      obj.reviewPreset === 'fast' || obj.reviewPreset === 'standard' || obj.reviewPreset === 'deep'
+        ? obj.reviewPreset
+        : current.reviewPreset;
+
+    const boardTheme: BoardThemeId =
+      obj.boardTheme === 'tournament_green' ||
+      obj.boardTheme === 'walnut' ||
+      obj.boardTheme === 'slate_blue' ||
+      obj.boardTheme === 'midnight'
+        ? obj.boardTheme
+        : current.boardTheme;
+
+    const pieceStyle: PieceStyleId =
+      obj.pieceStyle === 'classic' ||
+      obj.pieceStyle === 'tactical_cyan' ||
+      obj.pieceStyle === 'high_contrast'
+        ? obj.pieceStyle
+        : current.pieceStyle;
+
+    const nextSettings: AppSettings = {
+      threads,
+      hashMb,
+      reviewPreset,
+      boardTheme,
+      pieceStyle
+    };
+
+    appDb?.saveAppSettings(nextSettings);
+    liveController?.updateSettings({ threads, hashMb });
+    return nextSettings;
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.DRILL_EVALUATE_MOVE,
+    async (_event, rawReq: unknown): Promise<DrillEvaluateResponse> => {
+      if (!rawReq || typeof rawReq !== 'object') {
+        return { accepted: false, delta: 100, reason: 'Invalid drill payload.' };
+      }
+      const req = rawReq as DrillEvaluateRequest;
+      const validated = validatePositionInput(req.fenBefore, [req.attemptUci]);
+      if (!validated.ok) {
+        return { accepted: false, delta: 100, reason: validated.error };
+      }
+
+      if (req.bestPv[0] && req.attemptUci === req.bestPv[0]) {
+        return { accepted: true, delta: 0, reason: `Best move (${req.bestSan})!` };
+      }
+
+      if (validated.terminal && validated.terminalScore) {
+        return evaluateRetryMoveWithScores({
+          target: {
+            ply: 1,
+            moverColor: req.moverColor,
+            fenBefore: req.fenBefore,
+            actualMoveUci: req.actualMoveUci,
+            actualMoveSan: req.actualMoveSan,
+            classification: req.classification,
+            beforeScore: req.beforeScore,
+            beforeTerminal: req.beforeTerminal,
+            bestPv: req.bestPv,
+            bestSan: req.bestSan,
+            secondScore: req.secondScore
+          },
+          attemptUci: req.attemptUci,
+          afterScore: validated.terminalScore,
+          afterTerminal: validated.terminal
+        });
+      }
+
+      const binaryPath = liveController?.getIdentity().binaryPath;
+      if (!binaryPath || !reviewPool || reviewPool.isActive()) {
+        return {
+          accepted: false,
+          delta: 100,
+          reason: 'Engine is busy or missing — try playing the best move.'
+        };
+      }
+
+      liveController?.pause();
+      try {
+        const [scored] = await reviewPool.runReview({
+          binaryPath,
+          tasks: [
+            {
+              ply: 1,
+              startFen: validated.fen,
+              movesSoFar: validated.moves,
+              fen: validated.finalFen,
+              moveUci: req.attemptUci,
+              sideToMove: validated.sideToMove,
+              terminal: null,
+              terminalScore: null
+            }
+          ],
+          nodes: 100_000,
+          threads: 1
+        });
+
+        return evaluateRetryMoveWithScores({
+          target: {
+            ply: 1,
+            moverColor: req.moverColor,
+            fenBefore: req.fenBefore,
+            actualMoveUci: req.actualMoveUci,
+            actualMoveSan: req.actualMoveSan,
+            classification: req.classification,
+            beforeScore: req.beforeScore,
+            beforeTerminal: req.beforeTerminal,
+            bestPv: req.bestPv,
+            bestSan: req.bestSan,
+            secondScore: req.secondScore
+          },
+          attemptUci: req.attemptUci,
+          afterScore: scored?.bestScore ?? { cp: 0 },
+          afterTerminal: scored?.terminal ?? null
+        });
+      } finally {
+        liveController?.resume();
+      }
     }
   );
 }

@@ -18,7 +18,13 @@ import {
   computeEvalBarState,
   computeLastMoveSquares
 } from '../../../shared/boardSync';
-import type { AnalysisSnapshot, MoveNode } from '../../../shared/types';
+import {
+  BOARD_THEMES,
+  type AnalysisSnapshot,
+  type BoardThemeId,
+  type MoveNode,
+  type PieceStyleId
+} from '../../../shared/types';
 import { EvalBar } from './EvalBar';
 import { MoveBadge } from './MoveBadge';
 import { PromotionModal, type PromotionPiece } from './PromotionModal';
@@ -34,6 +40,13 @@ interface ChessBoardPanelProps {
   historyUci: string[];
   currentNode: MoveNode;
   preview?: { fen: string; lastMove: { from: string; to: string }; label: string } | null;
+  drillOverlay?: {
+    fen: string;
+    hintSquare: string | null;
+    hintArrow: { from: string; to: string } | null;
+  } | null;
+  boardTheme?: BoardThemeId;
+  pieceStyle?: PieceStyleId;
   analysis: AnalysisSnapshot | null;
   expectedRequestId: number;
   orientation: 'white' | 'black';
@@ -57,6 +70,9 @@ export function ChessBoardPanel({
   historyUci,
   currentNode,
   preview = null,
+  drillOverlay = null,
+  boardTheme = 'slate_blue',
+  pieceStyle = 'classic',
   analysis,
   expectedRequestId,
   orientation,
@@ -82,7 +98,7 @@ export function ChessBoardPanel({
     setPendingPromotion(null);
   }, [fen]);
 
-  const displayFen = preview ? preview.fen : fen;
+  const displayFen = preview ? preview.fen : drillOverlay ? drillOverlay.fen : fen;
   const chess = useMemo(() => new Chess(displayFen), [displayFen]);
 
   const legalTargetsByFrom = useMemo(() => {
@@ -122,12 +138,12 @@ export function ChessBoardPanel({
   );
 
   const destinationBadge = useMemo(
-    () => (preview ? null : computeDestinationBadge(currentNode)),
-    [currentNode, preview]
+    () => (preview || drillOverlay ? null : computeDestinationBadge(currentNode)),
+    [currentNode, drillOverlay, preview]
   );
   const lastMoveSquares = useMemo(
-    () => (preview ? preview.lastMove : computeLastMoveSquares(currentNode)),
-    [currentNode, preview]
+    () => (preview ? preview.lastMove : drillOverlay ? null : computeLastMoveSquares(currentNode)),
+    [currentNode, drillOverlay, preview]
   );
 
   const tryMoveOrPromptPromotion = useCallback(
@@ -205,6 +221,14 @@ export function ChessBoardPanel({
       }
     }
 
+    if (drillOverlay?.hintSquare) {
+      styles[drillOverlay.hintSquare] = {
+        ...styles[drillOverlay.hintSquare],
+        backgroundColor: 'rgba(245, 158, 11, 0.35)',
+        boxShadow: 'inset 0 0 0 3px rgba(245, 158, 11, 0.9)'
+      };
+    }
+
     if (selectedSquare) {
       styles[selectedSquare] = {
         ...styles[selectedSquare],
@@ -224,7 +248,7 @@ export function ChessBoardPanel({
     }
 
     return styles;
-  }, [chess, lastMoveSquares, legalTargetsByFrom, selectedSquare]);
+  }, [chess, drillOverlay?.hintSquare, lastMoveSquares, legalTargetsByFrom, selectedSquare]);
 
   const squareRenderer = useCallback<NonNullable<ChessboardOptions['squareRenderer']>>(
     ({ square, children }) => {
@@ -250,6 +274,34 @@ export function ChessBoardPanel({
     [destinationBadge, squareStyles]
   );
 
+  const themeColors = BOARD_THEMES[boardTheme];
+  const pieceFilterClass =
+    pieceStyle === 'tactical_cyan'
+      ? '[&_svg]:drop-shadow-[0_0_4px_rgba(0,240,255,0.45)]'
+      : pieceStyle === 'high_contrast'
+        ? '[&_svg]:contrast-125 [&_svg]:drop-shadow-[0_2px_3px_rgba(0,0,0,0.85)]'
+        : '';
+
+  const boardArrows = useMemo(() => {
+    if (preview) return [];
+    if (drillOverlay) {
+      return drillOverlay.hintArrow
+        ? [
+            {
+              startSquare: drillOverlay.hintArrow.from,
+              endSquare: drillOverlay.hintArrow.to,
+              color: 'rgba(34, 197, 94, 0.92)'
+            }
+          ]
+        : [];
+    }
+    return arrows.map((a) => ({
+      startSquare: a.startSquare,
+      endSquare: a.endSquare,
+      color: a.color
+    }));
+  }, [arrows, drillOverlay, preview]);
+
   const boardOptions = useMemo<ChessboardOptions>(
     () => ({
       id: 'tactical-board',
@@ -261,13 +313,7 @@ export function ChessBoardPanel({
       allowDragging: !preview,
       allowDrawingArrows: true,
       clearArrowsOnPositionChange: false,
-      arrows: preview
-        ? []
-        : arrows.map((a) => ({
-            startSquare: a.startSquare,
-            endSquare: a.endSquare,
-            color: a.color
-          })),
+      arrows: boardArrows,
       squareStyles,
       squareRenderer,
       boardStyle: {
@@ -275,28 +321,38 @@ export function ChessBoardPanel({
         boxShadow: 'inset 0 0 0 1px rgba(0, 240, 255, 0.35)'
       },
       lightSquareStyle: {
-        backgroundColor: '#7b8fa8'
+        backgroundColor: themeColors.light
       },
       darkSquareStyle: {
-        backgroundColor: '#253247'
+        backgroundColor: themeColors.dark
       },
       dropSquareStyle: {
         boxShadow: 'inset 0 0 0 3px rgba(0, 240, 255, 0.85)'
       },
       lightSquareNotationStyle: {
-        color: '#0f172a',
+        color: themeColors.lightNotation,
         fontWeight: 700,
         fontSize: '10px'
       },
       darkSquareNotationStyle: {
-        color: '#94a3b8',
+        color: themeColors.darkNotation,
         fontWeight: 700,
         fontSize: '10px'
       },
       onPieceDrop: handlePieceDrop,
       onSquareClick: handleSquareClick
     }),
-    [arrows, displayFen, handlePieceDrop, handleSquareClick, orientation, preview, squareRenderer, squareStyles]
+    [
+      boardArrows,
+      displayFen,
+      handlePieceDrop,
+      handleSquareClick,
+      orientation,
+      preview,
+      squareRenderer,
+      squareStyles,
+      themeColors
+    ]
   );
 
   const handleSelectPromotion = useCallback(
@@ -318,8 +374,12 @@ export function ChessBoardPanel({
       data-board-fen={displayFen}
       data-preview-active={preview ? 'true' : 'false'}
       data-board-orientation={orientation}
-      data-arrow-count={arrows.length}
+      data-arrow-count={boardArrows.length}
       data-arrow-roles={arrows.map((a) => `${a.role}:${a.startSquare}->${a.endSquare}`).join(',')}
+      data-drill-hint-square={drillOverlay?.hintSquare ?? ''}
+      data-drill-hint-arrow={
+        drillOverlay?.hintArrow ? `${drillOverlay.hintArrow.from}->${drillOverlay.hintArrow.to}` : ''
+      }
       data-badge-square={destinationBadge?.square ?? ''}
       data-badge-class={destinationBadge?.classification ?? ''}
       className="flex flex-col gap-3"
@@ -349,7 +409,9 @@ export function ChessBoardPanel({
             <EvalBar evalState={evalState} orientation={orientation} />
           </div>
 
-          <div className="relative aspect-square w-[min(64vw,520px)] max-w-[520px] min-w-[320px] overflow-hidden rounded-lg border border-cyan-500/35 bg-[#060911] p-1">
+          <div
+            className={`relative aspect-square w-[min(64vw,520px)] max-w-[520px] min-w-[320px] overflow-hidden rounded-lg border border-cyan-500/35 bg-[#060911] p-1 ${pieceFilterClass}`}
+          >
             <Chessboard options={boardOptions} />
             {pendingPromotion && (
               <PromotionModal

@@ -5,11 +5,15 @@ import { Chess } from 'chess.js';
 import { CLASSIFIER_VERSION, gradeGamePositions } from '../../shared/classifier';
 import { estimateElo } from '../../shared/elo';
 import type {
+  AppSettings,
+  BoardThemeId,
   DbStatus,
   GameRecord,
   LibraryGameItem,
   MoveClass,
+  PieceStyleId,
   PositionAnalysisRecord,
+  ReviewPreset,
   SavedReviewListItem,
   SavedReviewRecord,
   Score,
@@ -222,6 +226,44 @@ export class AppDatabase {
         'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
       )
       .run(key, value);
+  }
+
+  getAppSettings(defaultThreads: number): AppSettings {
+    const rawThreads = Number.parseInt(this.getSetting('threads') ?? '', 10);
+    const rawHash = Number.parseInt(this.getSetting('hash_mb') ?? '', 10);
+    const rawPreset = this.getSetting('review_preset');
+    const rawTheme = this.getSetting('board_theme');
+    const rawPieces = this.getSetting('piece_style');
+
+    const threads = Number.isFinite(rawThreads) && rawThreads >= 1 ? rawThreads : defaultThreads;
+    const hashMb = Number.isFinite(rawHash) && rawHash >= 16 ? rawHash : 128;
+    const reviewPreset: ReviewPreset =
+      rawPreset === 'fast' || rawPreset === 'standard' || rawPreset === 'deep'
+        ? rawPreset
+        : 'fast';
+    const boardTheme: BoardThemeId =
+      rawTheme === 'tournament_green' ||
+      rawTheme === 'walnut' ||
+      rawTheme === 'slate_blue' ||
+      rawTheme === 'midnight'
+        ? rawTheme
+        : 'slate_blue';
+    const pieceStyle: PieceStyleId =
+      rawPieces === 'classic' || rawPieces === 'tactical_cyan' || rawPieces === 'high_contrast'
+        ? rawPieces
+        : 'classic';
+
+    return { threads, hashMb, reviewPreset, boardTheme, pieceStyle };
+  }
+
+  saveAppSettings(settings: AppSettings): void {
+    this.db.transaction(() => {
+      this.setSetting('threads', String(settings.threads));
+      this.setSetting('hash_mb', String(settings.hashMb));
+      this.setSetting('review_preset', settings.reviewPreset);
+      this.setSetting('board_theme', settings.boardTheme);
+      this.setSetting('piece_style', settings.pieceStyle);
+    })();
   }
 
   upsertGame(input: UpsertGameInput): GameRecord {

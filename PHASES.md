@@ -41,8 +41,8 @@ Build in order. Rules and formulas live in `AGENTS.md`.
 **Gate:** import from both; re-import makes no duplicates; offline shows a clear error.
 
 ## 6. Training and settings
-- [ ] Retry Mistakes (inaccuracy, mistake, miss, blunder for one player); accept any move with Δ ≤2.5; hint piece, then arrow
-- [ ] Settings: threads, hash, review preset, board theme (Tournament Green, Walnut, Slate Blue, Midnight), pieces
+- [x] Retry Mistakes (inaccuracy, mistake, miss, blunder for one player); accept any move with Δ ≤2.5; hint piece, then arrow
+- [x] Settings: threads, hash, review preset, board theme (Tournament Green, Walnut, Slate Blue, Midnight), pieces
 
 **Gate:** finish a drill; changing threads/hash during analysis doesn't crash.
 

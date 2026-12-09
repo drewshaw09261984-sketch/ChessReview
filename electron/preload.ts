@@ -3,10 +3,12 @@ import {
   IPC_CHANNELS,
   type AnalyzeRequest,
   type ChessReviewApi,
+  type DrillEvaluateRequest,
   type StartReviewRequest
 } from '../shared/ipc';
 import type {
   AnalysisSnapshot,
+  AppSettings,
   DiagnosticsState,
   ReviewProgressEvent,
   SavedReviewRecord
@@ -65,7 +67,11 @@ const api: ChessReviewApi = {
   importLichess: (params: { username: string; limit?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.IMPORT_LICHESS, params),
   listLibraryGames: () => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LIST_GAMES),
-  loadLibraryGame: (gameId: number) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LOAD_GAME, gameId)
+  loadLibraryGame: (gameId: number) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LOAD_GAME, gameId),
+  getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET),
+  updateSettings: (next: Partial<AppSettings>) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, next),
+  evaluateDrillMove: (request: DrillEvaluateRequest) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DRILL_EVALUATE_MOVE, request)
 };
 
 contextBridge.exposeInMainWorld('chessReview', api);

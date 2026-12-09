@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Activity, Cpu, Download, LayoutGrid, Library } from 'lucide-react';
+import { Activity, Cpu, Download, LayoutGrid, Library, Sliders } from 'lucide-react';
 import { isAnalysisCurrent } from '../shared/boardSync';
 import { generateCoachFeedback, type CoachFeedback } from '../shared/coach';
 import {
@@ -27,8 +27,10 @@ import {
   type MoveTreeState
 } from '../shared/moveTree';
 import { detectGameOpening } from '../shared/openings';
+import { extractRetryTargets, getRetryHintDetails } from '../shared/retryDrill';
 import type {
   AnalysisSnapshot,
+  AppSettings,
   DbStatus,
   DiagnosticsState,
   ImportResult,
@@ -43,10 +45,12 @@ import { ChessBoardPanel } from './components/Board/ChessBoardPanel';
 import { Footer } from './components/Layout/Footer';
 import { LibrarySidebar } from './components/Layout/LibrarySidebar';
 import { ImportModal } from './components/Modals/ImportModal';
+import { SettingsModal } from './components/Modals/SettingsModal';
 import { CoachCard } from './components/Review/CoachCard';
 import { DiagnosticsPanel, type StressTestResult } from './components/Review/DiagnosticsPanel';
 import { EvalGraph } from './components/Review/EvalGraph';
 import { MoveList } from './components/Review/MoveList';
+import { RetryDrillPanel, type ActiveDrillState } from './components/Review/RetryDrillPanel';
 import { ReviewSummary } from './components/Review/ReviewSummary';
 import { TopLinesPanel, type BoardPreviewPayload } from './components/Review/TopLinesPanel';
 
@@ -110,8 +114,17 @@ export function App() {
 
   const [libraryOpen, setLibraryOpen] = useState(true);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [libraryGames, setLibraryGames] = useState<LibraryGameItem[]>([]);
   const [activeGameId, setActiveGameId] = useState<number | null>(null);
+  const [appSettings, setAppSettings] = useState<AppSettings>({
+    threads: 4,
+    hashMb: 128,
+    reviewPreset: 'fast',
+    boardTheme: 'slate_blue',
+    pieceStyle: 'classic'
+  });
+  const [activeDrill, setActiveDrill] = useState<ActiveDrillState | null>(null);
 
   const latestRequestIdRef = useRef(0);
   const nextReviewReqIdRef = useRef(1);
@@ -163,6 +176,7 @@ export function App() {
   const applySavedReviewToBoard = useCallback(
     (review: SavedReviewRecord) => {
       clearPreviews();
+      setActiveDrill(null);
       setActiveReview(review);
       setActiveGameId(review.gameId);
       const nextTree = buildMoveTreeFromPositions(review.positions);
@@ -242,6 +256,10 @@ export function App() {
       }
     });
 
+    void window.chessReview.getSettings().then((loadedSettings) => {
+      setAppSettings(loadedSettings);
+      setReviewPreset(loadedSettings.reviewPreset);
+    });
     void window.chessReview.listLibraryGames().then((games) => setLibraryGames(games));
     void window.chessReview.listReviews().then(async (list) => {
       setSavedReviews(list);
@@ -406,8 +424,144 @@ export function App() {
     }
   }, [coachFeedback.followUp, followUpPlayback]);
 
+  const whiteMistakeTargets = useMemo(
+    () => (activeReview ? extractRetryTargets(activeReview, 'w') : []),
+    [activeReview]
+  );
+  const blackMistakeTargets = useMemo(
+    () => (activeReview ? extractRetryTargets(activeReview, 'b') : []),
+    [activeReview]
+  );
+  const drillOverlay = useMemo(() => {
+    if (!activeDrill || activeDrill.completed) return null;
+    const target = activeDrill.targets[activeDrill.index];
+    if (!target) return null;
+    const hint = getRetryHintDetails(target, activeDrill.hintStage);
+    return {
+      fen: target.fenBefore,
+      hintSquare: hint.pieceSquare,
+      hintArrow: hint.arrow
+    };
+  }, [activeDrill]);
+
+  const handleUpdateSettings = useCallback((next: Partial<AppSettings>) => {
+    setAppSettings((prev) => ({ ...prev, ...next }));
+    if (next.reviewPreset) {
+      setReviewPreset(next.reviewPreset);
+    }
+    void window.chessReview.updateSettings(next).then((persisted) => {
+      setAppSettings(persisted);
+      setReviewPreset(persisted.reviewPreset);
+    });
+  }, []);
+
+  const handleStartDrill = useCallback(
+    (color: 'w' | 'b') => {
+      if (!activeReview) return;
+      const targets = extractRetryTargets(activeReview, color);
+      if (targets.length === 0) return;
+      clearPreviews();
+      setOrientation(color === 'w' ? 'white' : 'black');
+      setActiveDrill({
+        playerColor: color,
+        targets,
+        index: 0,
+        solvedCount: 0,
+        hintStage: 0,
+        evaluating: false,
+        feedback: null,
+        completed: false
+      });
+    },
+    [activeReview, clearPreviews]
+  );
+
+  const handleRequestDrillHint = useCallback(() => {
+    setActiveDrill((prev) => {
+      if (!prev || prev.completed || prev.evaluating) return prev;
+      const nextStage: 1 | 2 = prev.hintStage === 0 ? 1 : 2;
+      return { ...prev, hintStage: nextStage };
+    });
+  }, []);
+
+  const handleExitDrill = useCallback(() => {
+    setActiveDrill(null);
+  }, []);
+
   const handlePlayMove = useCallback(
     (move: { from: string; to: string; promotion?: string }): boolean => {
+      if (activeDrill && !activeDrill.completed) {
+        if (activeDrill.evaluating) return false;
+        const target = activeDrill.targets[activeDrill.index];
+        if (!target) return false;
+        const drillChess = new Chess(target.fenBefore);
+        let played;
+        try {
+          played = drillChess.move(
+            move.promotion
+              ? { from: move.from, to: move.to, promotion: move.promotion }
+              : { from: move.from, to: move.to }
+          );
+        } catch {
+          return false;
+        }
+        if (!played) return false;
+
+        const attemptUci = `${move.from}${move.to}${move.promotion ?? ''}`;
+        if (drillChess.isCheck()) {
+          soundEngine.play('check');
+        } else if (played.captured) {
+          soundEngine.play('capture');
+        } else if (played.san === 'O-O' || played.san === 'O-O-O') {
+          soundEngine.play('castle');
+        } else if (played.promotion) {
+          soundEngine.play('promote');
+        } else {
+          soundEngine.play('move');
+        }
+
+        const currentTargetIdx = activeDrill.index;
+        setActiveDrill((prev) => (prev ? { ...prev, evaluating: true, feedback: null } : prev));
+        void window.chessReview
+          .evaluateDrillMove({
+            fenBefore: target.fenBefore,
+            attemptUci,
+            moverColor: target.moverColor,
+            actualMoveUci: target.actualMoveUci,
+            actualMoveSan: target.actualMoveSan,
+            classification: target.classification,
+            beforeScore: target.beforeScore,
+            beforeTerminal: target.beforeTerminal,
+            bestPv: target.bestPv,
+            bestSan: target.bestSan,
+            secondScore: target.secondScore
+          })
+          .then((res) => {
+            setActiveDrill((prev) => {
+              if (!prev || prev.index !== currentTargetIdx) return prev;
+              if (res.accepted) {
+                const nextIndex = prev.index + 1;
+                const done = nextIndex >= prev.targets.length;
+                return {
+                  ...prev,
+                  index: done ? prev.index : nextIndex,
+                  solvedCount: prev.solvedCount + 1,
+                  hintStage: 0,
+                  evaluating: false,
+                  feedback: { accepted: true, message: res.reason },
+                  completed: done
+                };
+              }
+              return {
+                ...prev,
+                evaluating: false,
+                feedback: { accepted: false, message: res.reason }
+              };
+            });
+          });
+        return true;
+      }
+
       const parentNode = getCurrentNode(tree);
       const uciAttempt = `${move.from}${move.to}${move.promotion ?? ''}`;
       const knownBest =
@@ -423,7 +577,7 @@ export function App() {
       triggerBoardAnalysis(result.state);
       return true;
     },
-    [analysis, boardAnalysisSynced, tree, triggerBoardAnalysis]
+    [activeDrill, analysis, boardAnalysisSynced, tree, triggerBoardAnalysis]
   );
 
   const handleAddVariationMoves = useCallback(
@@ -551,6 +705,7 @@ export function App() {
 
   const handleResetBoard = useCallback(() => {
     clearPreviews();
+    setActiveDrill(null);
     const fresh = createMoveTree(STARTPOS_FEN);
     setActiveReview(null);
     setTree(fresh);
@@ -619,6 +774,7 @@ export function App() {
         applySavedReviewToBoard(loaded.latestReview);
       } else {
         clearPreviews();
+        setActiveDrill(null);
         setActiveReview(null);
         setActiveGameId(loaded.game.id);
         const nextTree = buildMoveTreeFromPgn(loaded.game.pgn);
@@ -831,6 +987,15 @@ export function App() {
             <Download className="h-3.5 w-3.5" />
             Import
           </button>
+          <button
+            type="button"
+            data-testid="open-settings-btn"
+            onClick={() => setSettingsModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0b1222]/90 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-cyan-400/40"
+          >
+            <Sliders className="h-3.5 w-3.5" />
+            Settings
+          </button>
 
           <nav className="flex items-center gap-1.5 rounded-xl border border-cyan-400/20 bg-[#0b1222]/90 p-1">
             <button
@@ -878,10 +1043,13 @@ export function App() {
           <main className="mx-auto grid w-full max-w-7xl flex-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.95fr)]">
           <div className="flex flex-col gap-3">
             <ChessBoardPanel
-              fen={currentNode.fen}
+              fen={drillOverlay ? drillOverlay.fen : currentNode.fen}
               historyUci={historyUci}
               currentNode={currentNode}
               preview={activePreview}
+              drillOverlay={drillOverlay}
+              boardTheme={appSettings.boardTheme}
+              pieceStyle={appSettings.pieceStyle}
               analysis={analysis}
               expectedRequestId={boardRequestId}
               orientation={orientation}
@@ -921,6 +1089,16 @@ export function App() {
               onReviewPgn={handleReviewPgn}
               onCancelReview={handleCancelReview}
               onSelectSavedReview={handleSelectSavedReview}
+            />
+
+            <RetryDrillPanel
+              hasReview={activeReview !== null}
+              whiteMistakeCount={whiteMistakeTargets.length}
+              blackMistakeCount={blackMistakeTargets.length}
+              drill={activeDrill}
+              onStartDrill={handleStartDrill}
+              onRequestHint={handleRequestDrillHint}
+              onExitDrill={handleExitDrill}
             />
 
             <CoachCard
@@ -984,6 +1162,14 @@ export function App() {
         <ImportModal
           onClose={() => setImportModalOpen(false)}
           onImportComplete={handleImportComplete}
+        />
+      )}
+
+      {settingsModalOpen && (
+        <SettingsModal
+          settings={appSettings}
+          onUpdate={handleUpdateSettings}
+          onClose={() => setSettingsModalOpen(false)}
         />
       )}
     </div>

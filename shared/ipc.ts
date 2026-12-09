@@ -1,14 +1,18 @@
 import type {
   AnalysisSnapshot,
+  AppSettings,
   DbStatus,
   DiagnosticsState,
   GameRecord,
   ImportResult,
   LibraryGameItem,
+  MoveClass,
   ReviewPreset,
   ReviewProgressEvent,
   SavedReviewListItem,
-  SavedReviewRecord
+  SavedReviewRecord,
+  Score,
+  TerminalState
 } from './types';
 
 export const IPC_CHANNELS = {
@@ -30,7 +34,10 @@ export const IPC_CHANNELS = {
   IMPORT_CHESS_COM: 'import:chessCom',
   IMPORT_LICHESS: 'import:lichess',
   LIBRARY_LIST_GAMES: 'library:listGames',
-  LIBRARY_LOAD_GAME: 'library:loadGame'
+  LIBRARY_LOAD_GAME: 'library:loadGame',
+  SETTINGS_GET: 'settings:get',
+  SETTINGS_UPDATE: 'settings:update',
+  DRILL_EVALUATE_MOVE: 'drill:evaluateMove'
 } as const;
 
 export interface AnalyzeRequest {
@@ -59,6 +66,26 @@ export interface StartReviewAck {
   error: string | null;
 }
 
+export interface DrillEvaluateRequest {
+  fenBefore: string;
+  attemptUci: string;
+  moverColor: 'w' | 'b';
+  actualMoveUci: string;
+  actualMoveSan: string;
+  classification: MoveClass;
+  beforeScore: Score;
+  beforeTerminal: TerminalState | null;
+  bestPv: string[];
+  bestSan: string;
+  secondScore: Score | null;
+}
+
+export interface DrillEvaluateResponse {
+  accepted: boolean;
+  delta: number;
+  reason: string;
+}
+
 export interface ChessReviewApi {
   getDiagnosticsState: () => Promise<DiagnosticsState>;
   runDbCheck: () => Promise<DbStatus>;
@@ -81,4 +108,7 @@ export interface ChessReviewApi {
   loadLibraryGame: (
     gameId: number
   ) => Promise<{ game: GameRecord; latestReview: SavedReviewRecord | null } | null>;
+  getSettings: () => Promise<AppSettings>;
+  updateSettings: (next: Partial<AppSettings>) => Promise<AppSettings>;
+  evaluateDrillMove: (request: DrillEvaluateRequest) => Promise<DrillEvaluateResponse>;
 }
