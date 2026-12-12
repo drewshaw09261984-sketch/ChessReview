@@ -33,6 +33,8 @@ export function ImportModal({ onClose, onImportComplete }: ImportModalProps) {
       }
       onImportComplete(res);
       onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to import this PGN/FEN.');
     } finally {
       setLoading(false);
     }
@@ -61,6 +63,12 @@ export function ImportModal({ onClose, onImportComplete }: ImportModalProps) {
       setStatusNote(`Imported ${res.inserted} new, ${res.updated} existing.`);
       onImportComplete(res);
       onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Unable to contact ${provider === 'chesscom' ? 'Chess.com' : 'Lichess'}. Check your network connection.`
+      );
     } finally {
       setLoading(false);
     }

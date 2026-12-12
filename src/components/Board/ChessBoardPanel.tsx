@@ -8,6 +8,8 @@ import {
   ChevronRight,
   Crosshair,
   FlipVertical2,
+  Pause,
+  Play,
   RotateCcw,
   Volume2,
   VolumeX
@@ -51,11 +53,13 @@ interface ChessBoardPanelProps {
   expectedRequestId: number;
   orientation: 'white' | 'black';
   showArrows: boolean;
+  isAutoplaying: boolean;
   muted: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
   onPlayMove: (move: { from: string; to: string; promotion?: string }) => boolean;
   onFlip: () => void;
+  onToggleAutoplay: () => void;
   onToggleArrows: () => void;
   onToggleMute: () => void;
   onGoStart: () => void;
@@ -77,11 +81,13 @@ export function ChessBoardPanel({
   expectedRequestId,
   orientation,
   showArrows,
+  isAutoplaying,
   muted,
   canGoBack,
   canGoForward,
   onPlayMove,
   onFlip,
+  onToggleAutoplay,
   onToggleArrows,
   onToggleMute,
   onGoStart,
@@ -440,7 +446,7 @@ export function ChessBoardPanel({
             </span>
           </div>
           <span className="font-mono text-[10px] text-cyan-300/75">
-            Keys: ←/→ Ply • ↑/↓ Variation • F Flip
+            ←/→ step • ↑ start / ↓ end • Space play • F flip • R retry • E arrows • Alt+↑/↓ branch
           </span>
         </div>
       </div>
@@ -483,6 +489,17 @@ export function ChessBoardPanel({
             className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
           >
             <ChevronLast className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            title="Play or pause autoplay (Space)"
+            aria-label={isAutoplaying ? 'Pause autoplay' : 'Play autoplay'}
+            aria-pressed={isAutoplaying}
+            disabled={!isAutoplaying && !canGoForward}
+            onClick={onToggleAutoplay}
+            className="rounded-lg border border-cyan-400/30 bg-[#060911]/80 p-1.5 text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10 disabled:opacity-35"
+          >
+            {isAutoplaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           </button>
         </div>
 

@@ -74,7 +74,7 @@ interface MoveNode { id: string; parentId: string | null; uci: string; san: stri
 Opening index: `lichess-org/chess-openings` (CC0), keyed by EPD for every position on every line.
 
 ## Coach
-State only what code verified on the board: allowed mate, hanging piece, missed mate, missed fork/material, sacrifice. Otherwise: "Best was <move>: <line>".
+State only what code verified on the board: allowed mate, hanging piece, missed mate, missed fork/material, sacrifice. Ot erwise: "Best was <move>: <line>".
 
 ## Database
 ```text

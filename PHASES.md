@@ -47,8 +47,8 @@ Build in order. Rules and formulas live in `AGENTS.md`.
 **Gate:** finish a drill; changing threads/hash during analysis doesn't crash.
 
 ## 7. Release
-- [ ] Shortcuts: ←/→ ply, ↑/↓ variation, Space autoplay, F flip, R retry, E arrows (off in text fields)
-- [ ] Error boundaries; engine-missing dialog
-- [ ] `THIRD_PARTY.md` (engine, assets, openings); decide on code signing
+- [x] Shortcuts: ←/→ ply, ↑ start / ↓ end, Space autoplay, F flip, R retry, E arrows; Alt+↑/↓ variation (disabled in text fields and dialogs)
+- [x] Error boundary; visible missing-engine banner with engine selection dialog
+- [x] `THIRD_PARTY.md` (engine, assets, openings); code signing deferred until a publisher identity is selected
 
-**Gate:** installs and reviews a game on a clean machine with networking off.
+**Gate (pending installer build):** installs and reviews a game on a clean machine with networking off.

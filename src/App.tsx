@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Activity, Cpu, Download, LayoutGrid, Library, Sliders } from 'lucide-react';
+import { Activity, AlertTriangle, BookOpen, Cpu, Download, LayoutGrid, Library, Pause, Play, Sliders } from 'lucide-react';
 import { isAnalysisCurrent } from '../shared/boardSync';
 import { generateCoachFeedback, type CoachFeedback } from '../shared/coach';
+import { getBoardShortcut } from './keyboardShortcuts';
 import {
   buildMoveTreeFromPgn,
   buildMoveTreeFromPositions,
@@ -45,6 +46,7 @@ import { ChessBoardPanel } from './components/Board/ChessBoardPanel';
 import { Footer } from './components/Layout/Footer';
 import { LibrarySidebar } from './components/Layout/LibrarySidebar';
 import { ImportModal } from './components/Modals/ImportModal';
+import { AboutModal } from './components/Modals/AboutModal';
 import { SettingsModal } from './components/Modals/SettingsModal';
 import { CoachCard } from './components/Review/CoachCard';
 import { DiagnosticsPanel, type StressTestResult } from './components/Review/DiagnosticsPanel';
@@ -94,12 +96,14 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('board');
   const [diagnostics, setDiagnostics] = useState<DiagnosticsState>(INITIAL_DIAGNOSTICS);
   const [analysis, setAnalysis] = useState<AnalysisSnapshot | null>(null);
+  const [appError, setAppError] = useState<string | null>(null);
   const [stressRunning, setStressRunning] = useState(false);
   const [stressResult, setStressResult] = useState<StressTestResult | null>(null);
 
   const [tree, setTree] = useState<MoveTreeState>(() => createMoveTree(STARTPOS_FEN));
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [showArrows, setShowArrows] = useState(true);
+  const [isAutoplaying, setIsAutoplaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [boardRequestId, setBoardRequestId] = useState(0);
 
@@ -115,6 +119,7 @@ export function App() {
   const [libraryOpen, setLibraryOpen] = useState(true);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [aboutModalOpen, setAboutModalOpen] = useState(false);
   const [libraryGames, setLibraryGames] = useState<LibraryGameItem[]>([]);
   const [activeGameId, setActiveGameId] = useState<number | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>({
@@ -157,11 +162,20 @@ export function App() {
     const nextId = latestRequestIdRef.current + 1;
     latestRequestIdRef.current = nextId;
     setBoardRequestId(nextId);
-    await window.chessReview.analyzePosition({
-      requestId: nextId,
-      fen,
-      moves
-    });
+    try {
+      const ack = await window.chessReview.analyzePosition({
+        requestId: nextId,
+        fen,
+        moves
+      });
+      if (!ack.accepted) {
+        setAppError(ack.error ?? 'The engine could not start this analysis.');
+      } else {
+        setAppError(null);
+      }
+    } catch (err) {
+      setAppError(err instanceof Error ? err.message : 'Unable to communicate with the chess engine.');
+    }
     return nextId;
   }, []);
 
@@ -187,12 +201,16 @@ export function App() {
   );
 
   const refreshLibrary = useCallback(async () => {
-    const [gamesList, reviewsList] = await Promise.all([
-      window.chessReview.listLibraryGames(),
-      window.chessReview.listReviews()
-    ]);
-    setLibraryGames(gamesList);
-    setSavedReviews(reviewsList);
+    try {
+      const [gamesList, reviewsList] = await Promise.all([
+        window.chessReview.listLibraryGames(),
+        window.chessReview.listReviews()
+      ]);
+      setLibraryGames(gamesList);
+      setSavedReviews(reviewsList);
+    } catch (err) {
+      setAppError(err instanceof Error ? err.message : 'Unable to refresh the local library.');
+    }
   }, []);
 
   useEffect(() => {
@@ -205,6 +223,9 @@ export function App() {
         return;
       }
       setAnalysis(snapshot);
+      if (snapshot.error) {
+        setAppError(snapshot.error);
+      }
 
       const pv1 = snapshot.lines.find((l) => l.multipv === 1)?.pv[0];
       if (snapshot.error === null && pv1 && snapshot.moves.length === 0) {
@@ -240,36 +261,58 @@ export function App() {
       setReviewProgress(event);
       if (event.status === 'error' && event.error) {
         setReviewError(event.error);
+        setAppError(event.error);
       }
     });
 
     const unsubReviewComplete = window.chessReview.onReviewComplete((saved) => {
       setReviewError(null);
+      setAppError(null);
       applySavedReviewToBoard(saved);
       void refreshLibrary();
     });
 
-    void window.chessReview.getDiagnosticsState().then((state) => {
-      setDiagnostics(state);
-      if (state.status !== 'missing') {
-        void analyzePosition(STARTPOS_FEN, []);
-      }
-    });
-
-    void window.chessReview.getSettings().then((loadedSettings) => {
-      setAppSettings(loadedSettings);
-      setReviewPreset(loadedSettings.reviewPreset);
-    });
-    void window.chessReview.listLibraryGames().then((games) => setLibraryGames(games));
-    void window.chessReview.listReviews().then(async (list) => {
-      setSavedReviews(list);
-      if (list[0]) {
-        const latest = await window.chessReview.loadReview(list[0].id);
-        if (latest) {
-          applySavedReviewToBoard(latest);
+    void window.chessReview
+      .getDiagnosticsState()
+      .then((state) => {
+        setDiagnostics(state);
+        if (state.status !== 'missing') {
+          void analyzePosition(STARTPOS_FEN, []);
         }
-      }
-    });
+      })
+      .catch((err: unknown) => {
+        setAppError(err instanceof Error ? err.message : 'Unable to read engine status.');
+      });
+
+    void window.chessReview
+      .getSettings()
+      .then((loadedSettings) => {
+        setAppSettings(loadedSettings);
+        setReviewPreset(loadedSettings.reviewPreset);
+      })
+      .catch((err: unknown) => {
+        setAppError(err instanceof Error ? err.message : 'Unable to load settings.');
+      });
+    void window.chessReview
+      .listLibraryGames()
+      .then((games) => setLibraryGames(games))
+      .catch((err: unknown) => {
+        setAppError(err instanceof Error ? err.message : 'Unable to load the game library.');
+      });
+    void window.chessReview
+      .listReviews()
+      .then(async (list) => {
+        setSavedReviews(list);
+        if (list[0]) {
+          const latest = await window.chessReview.loadReview(list[0].id);
+          if (latest) {
+            applySavedReviewToBoard(latest);
+          }
+        }
+      })
+      .catch((err: unknown) => {
+        setAppError(err instanceof Error ? err.message : 'Unable to load saved reviews.');
+      });
 
     return () => {
       unsubAnalysis();
@@ -449,10 +492,15 @@ export function App() {
     if (next.reviewPreset) {
       setReviewPreset(next.reviewPreset);
     }
-    void window.chessReview.updateSettings(next).then((persisted) => {
-      setAppSettings(persisted);
-      setReviewPreset(persisted.reviewPreset);
-    });
+    void window.chessReview
+      .updateSettings(next)
+      .then((persisted) => {
+        setAppSettings(persisted);
+        setReviewPreset(persisted.reviewPreset);
+      })
+      .catch((err: unknown) => {
+        setAppError(err instanceof Error ? err.message : 'Unable to save settings.');
+      });
   }, []);
 
   const handleStartDrill = useCallback(
@@ -558,6 +606,14 @@ export function App() {
                 feedback: { accepted: false, message: res.reason }
               };
             });
+          })
+          .catch((err: unknown) => {
+            const message = err instanceof Error ? err.message : 'Unable to evaluate this move.';
+            setActiveDrill((prev) =>
+              prev && prev.index === currentTargetIdx
+                ? { ...prev, evaluating: false, feedback: { accepted: false, message } }
+                : prev
+            );
           });
         return true;
       }
@@ -716,6 +772,20 @@ export function App() {
     setOrientation((prev) => (prev === 'white' ? 'black' : 'white'));
   }, []);
 
+  const handleToggleAutoplay = useCallback(() => {
+    setIsAutoplaying((playing) => !playing);
+  }, []);
+
+  useEffect(() => {
+    if (!isAutoplaying) return;
+    if (activeTab !== 'board' || currentNode.children.length === 0) {
+      setIsAutoplaying(false);
+      return;
+    }
+    const timer = window.setTimeout(handleGoForward, 700);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, currentNode.children.length, handleGoForward, isAutoplaying]);
+
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
@@ -728,13 +798,20 @@ export function App() {
     async (pgn: string) => {
       setReviewError(null);
       const reqId = nextReviewReqIdRef.current++;
-      const ack = await window.chessReview.startReview({
-        reviewRequestId: reqId,
-        pgn,
-        preset: reviewPreset
-      });
-      if (!ack.accepted && ack.error) {
-        setReviewError(ack.error);
+      try {
+        const ack = await window.chessReview.startReview({
+          reviewRequestId: reqId,
+          pgn,
+          preset: reviewPreset
+        });
+        if (!ack.accepted && ack.error) {
+          setReviewError(ack.error);
+          setAppError(ack.error);
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to start the game review.';
+        setReviewError(message);
+        setAppError(message);
       }
     },
     [reviewPreset]
@@ -758,9 +835,13 @@ export function App() {
 
   const handleSelectSavedReview = useCallback(
     async (reviewId: number) => {
-      const loaded = await window.chessReview.loadReview(reviewId);
-      if (loaded) {
-        applySavedReviewToBoard(loaded);
+      try {
+        const loaded = await window.chessReview.loadReview(reviewId);
+        if (loaded) {
+          applySavedReviewToBoard(loaded);
+        }
+      } catch (err) {
+        setAppError(err instanceof Error ? err.message : 'Unable to load this saved review.');
       }
     },
     [applySavedReviewToBoard]
@@ -768,18 +849,25 @@ export function App() {
 
   const handleSelectLibraryGame = useCallback(
     async (gameId: number) => {
-      const loaded = await window.chessReview.loadLibraryGame(gameId);
-      if (!loaded) return;
-      if (loaded.latestReview) {
-        applySavedReviewToBoard(loaded.latestReview);
-      } else {
-        clearPreviews();
-        setActiveDrill(null);
-        setActiveReview(null);
-        setActiveGameId(loaded.game.id);
-        const nextTree = buildMoveTreeFromPgn(loaded.game.pgn);
-        setTree(nextTree);
-        triggerBoardAnalysis(nextTree);
+      try {
+        const loaded = await window.chessReview.loadLibraryGame(gameId);
+        if (!loaded) {
+          setAppError('This game is no longer available in the library.');
+          return;
+        }
+        if (loaded.latestReview) {
+          applySavedReviewToBoard(loaded.latestReview);
+        } else {
+          clearPreviews();
+          setActiveDrill(null);
+          setActiveReview(null);
+          setActiveGameId(loaded.game.id);
+          const nextTree = buildMoveTreeFromPgn(loaded.game.pgn);
+          setTree(nextTree);
+          triggerBoardAnalysis(nextTree);
+        }
+      } catch (err) {
+        setAppError(err instanceof Error ? err.message : 'Unable to load this game.');
       }
     },
     [applySavedReviewToBoard, clearPreviews, triggerBoardAnalysis]
@@ -805,56 +893,82 @@ export function App() {
     [clearPreviews, handleSelectLibraryGame, refreshLibrary, triggerBoardAnalysis]
   );
 
-  // Keyboard shortcuts for Board view: F flip, arrow keys for ply & variation navigation
+  // Keyboard shortcuts for board navigation; Alt+Up/Down retains variation cycling.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
       if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
+        target.isContentEditable ||
+        target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')
       ) {
         return;
       }
 
-      if (activeTab !== 'board') return;
+      if (activeTab !== 'board' || importModalOpen || settingsModalOpen || aboutModalOpen) return;
 
-      if (event.key === 'f' || event.key === 'F') {
-        event.preventDefault();
-        handleFlip();
-      } else if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        handleGoBack();
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        handleGoForward();
-      } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        handleCycleVariation(-1);
-      } else if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        handleCycleVariation(1);
-      } else if (event.key === 'Home') {
-        event.preventDefault();
-        handleGoStart();
-      } else if (event.key === 'End') {
-        event.preventDefault();
-        handleGoEnd();
+      if (event.code === 'Space' && target.closest('button, a, [role="button"]')) return;
+      if (event.code === 'Space' && event.repeat) return;
+
+      const shortcut = getBoardShortcut(event.key, event.code, event.altKey);
+      if (!shortcut) return;
+      event.preventDefault();
+
+      switch (shortcut) {
+        case 'back':
+          handleGoBack();
+          break;
+        case 'forward':
+          handleGoForward();
+          break;
+        case 'start':
+          handleGoStart();
+          break;
+        case 'end':
+          handleGoEnd();
+          break;
+        case 'previousVariation':
+          handleCycleVariation(-1);
+          break;
+        case 'nextVariation':
+          handleCycleVariation(1);
+          break;
+        case 'autoplay':
+          handleToggleAutoplay();
+          break;
+        case 'flip':
+          handleFlip();
+          break;
+        case 'arrows':
+          setShowArrows((visible) => !visible);
+          break;
+        case 'retry':
+          if (activeReview) {
+            const color = activeDrill?.playerColor ?? new Chess(currentNode.fen).turn();
+            handleStartDrill(color);
+          }
+          break;
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    aboutModalOpen,
+    activeDrill,
+    activeReview,
     activeTab,
     handleCycleVariation,
     handleFlip,
     handleGoBack,
     handleGoEnd,
     handleGoForward,
-    handleGoStart
+    handleGoStart,
+    handleStartDrill,
+    handleToggleAutoplay,
+    importModalOpen,
+    currentNode.fen,
+    settingsModalOpen
   ]);
 
   // Also allow setting live best classification on current node if user replays PV1 later
@@ -937,17 +1051,31 @@ export function App() {
   }, []);
 
   const handleSelectBinary = useCallback(async () => {
-    const state = await window.chessReview.selectEngineBinary();
-    setDiagnostics(state);
+    try {
+      const state = await window.chessReview.selectEngineBinary();
+      setDiagnostics(state);
+      if (state.status !== 'missing') setAppError(null);
+    } catch (err) {
+      setAppError(err instanceof Error ? err.message : 'Unable to select the Stockfish engine.');
+    }
   }, []);
 
   const handleRestartEngine = useCallback(async () => {
-    const state = await window.chessReview.restartEngine();
-    setDiagnostics(state);
+    try {
+      const state = await window.chessReview.restartEngine();
+      setDiagnostics(state);
+      if (state.status !== 'error' && state.status !== 'missing') setAppError(null);
+    } catch (err) {
+      setAppError(err instanceof Error ? err.message : 'Unable to restart the Stockfish engine.');
+    }
   }, []);
 
   const activePreview =
     hoverPreview ?? (followUpPlayback ? followUpPlayback.frames[followUpPlayback.stepIndex] ?? null : null);
+  const statusBannerMessage =
+    diagnostics.status === 'missing'
+      ? 'Stockfish was not found. Select an engine binary to enable live analysis and game reviews.'
+      : diagnostics.engineError ?? analysis?.error ?? appError;
 
   return (
     <div className="flex min-h-screen flex-col text-zinc-100">
@@ -968,6 +1096,7 @@ export function App() {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            title="Open local game library"
             onClick={() => setLibraryOpen((o) => !o)}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
               libraryOpen
@@ -981,6 +1110,7 @@ export function App() {
           <button
             type="button"
             data-testid="open-import-btn"
+            title="Import a local PGN/FEN or fetch games (network required)"
             onClick={() => setImportModalOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400"
           >
@@ -990,6 +1120,7 @@ export function App() {
           <button
             type="button"
             data-testid="open-settings-btn"
+            title="Configure engine and board preferences"
             onClick={() => setSettingsModalOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0b1222]/90 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-cyan-400/40"
           >
@@ -1026,8 +1157,47 @@ export function App() {
               Diagnostics
             </button>
           </nav>
+          <button
+            type="button"
+            title="About and open-source licenses"
+            onClick={() => setAboutModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-[#0b1222]/90 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            About
+          </button>
         </div>
       </header>
+
+      {statusBannerMessage && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-400/30 bg-amber-950/45 px-5 py-2.5 text-xs text-amber-100"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+            {statusBannerMessage}
+          </span>
+          {diagnostics.status === 'missing' ? (
+            <button
+              type="button"
+              onClick={() => void handleSelectBinary()}
+              className="rounded-md border border-amber-300/35 bg-amber-400/10 px-2.5 py-1 font-semibold text-amber-100 transition hover:bg-amber-400/20"
+            >
+              Select Engine
+            </button>
+          ) : (
+            <button
+              type="button"
+              title="Dismiss status message"
+              onClick={() => setAppError(null)}
+              className="rounded-md border border-amber-300/25 px-2 py-1 text-amber-100/80 transition hover:text-white"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Main Content */}
       {activeTab === 'board' ? (
@@ -1040,7 +1210,7 @@ export function App() {
             onOpenImport={() => setImportModalOpen(true)}
             onSelectGame={(id) => void handleSelectLibraryGame(id)}
           />
-          <main className="mx-auto grid w-full max-w-7xl flex-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.95fr)]">
+          <main className="hud-enter mx-auto grid w-full max-w-7xl flex-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.95fr)]">
           <div className="flex flex-col gap-3">
             <ChessBoardPanel
               fen={drillOverlay ? drillOverlay.fen : currentNode.fen}
@@ -1054,11 +1224,13 @@ export function App() {
               expectedRequestId={boardRequestId}
               orientation={orientation}
               showArrows={showArrows}
+              isAutoplaying={isAutoplaying}
               muted={muted}
               canGoBack={currentNode.parentId !== null}
               canGoForward={currentNode.children.length > 0}
               onPlayMove={handlePlayMove}
               onFlip={handleFlip}
+              onToggleAutoplay={handleToggleAutoplay}
               onToggleArrows={() => setShowArrows((s) => !s)}
               onToggleMute={handleToggleMute}
               onGoStart={handleGoStart}
@@ -1136,19 +1308,21 @@ export function App() {
         </main>
         </div>
       ) : (
-        <DiagnosticsPanel
-          diagnostics={diagnostics}
-          analysis={analysis}
-          stressResult={stressResult}
-          stressRunning={stressRunning}
-          onAnalyze={handleAnalyzeDiag}
-          onStop={handleStop}
-          onRunRapidStress={handleRunRapidStress}
-          onRunBadFenRecoveryTest={handleRunBadFenRecoveryTest}
-          onRunDbCheck={handleRunDbCheck}
-          onSelectBinary={handleSelectBinary}
-          onRestartEngine={handleRestartEngine}
-        />
+        <div className="hud-enter flex-1">
+          <DiagnosticsPanel
+            diagnostics={diagnostics}
+            analysis={analysis}
+            stressResult={stressResult}
+            stressRunning={stressRunning}
+            onAnalyze={handleAnalyzeDiag}
+            onStop={handleStop}
+            onRunRapidStress={handleRunRapidStress}
+            onRunBadFenRecoveryTest={handleRunBadFenRecoveryTest}
+            onRunDbCheck={handleRunDbCheck}
+            onSelectBinary={handleSelectBinary}
+            onRestartEngine={handleRestartEngine}
+          />
+        </div>
       )}
 
       <Footer
@@ -1156,6 +1330,7 @@ export function App() {
         status={diagnostics.status}
         threads={diagnostics.threads}
         hashMb={diagnostics.hashMb}
+        onOpenAbout={() => setAboutModalOpen(true)}
       />
 
       {importModalOpen && (
@@ -1172,6 +1347,7 @@ export function App() {
           onClose={() => setSettingsModalOpen(false)}
         />
       )}
+      {aboutModalOpen && <AboutModal onClose={() => setAboutModalOpen(false)} />}
     </div>
   );
 }

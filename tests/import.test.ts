@@ -39,6 +39,7 @@ describe('Phase 5: PGN/FEN paste, Chess.com, Lichess, rate limiting, and library
     });
 
     expect(() => parsePgnOrFenPaste('')).toThrow(/Paste a valid PGN or FEN/);
+    expect(() => parsePgnOrFenPaste('[Event "Empty"]\n[Result "*"]')).toThrow(/contains no valid moves/i);
     expect(() => parsePgnOrFenPaste('8/8/8/8/8/8/8/8 w - - 0 1')).toThrow(/missing white king/i);
     expect(() => parsePgnOrFenPaste('1. e4 e5 2. Qxf9')).toThrow(/Invalid PGN/);
   });

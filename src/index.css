@@ -16,3 +16,44 @@ body {
   color: #e4e4e7;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
+
+*:focus-visible {
+  outline: 2px solid rgba(0, 240, 255, 0.9);
+  outline-offset: 2px;
+}
+
+::selection {
+  color: #e6fdff;
+  background: rgba(0, 190, 210, 0.38);
+}
+
+* {
+  scrollbar-color: rgba(0, 240, 255, 0.28) rgba(6, 9, 17, 0.8);
+  scrollbar-width: thin;
+}
+
+.hud-enter {
+  animation: hud-enter 220ms ease-out both;
+}
+
+@keyframes hud-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
