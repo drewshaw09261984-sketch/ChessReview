@@ -117,7 +117,7 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
     >
       <div className="mb-1.5 flex items-center justify-between text-xs">
         <span className="font-semibold tracking-wider text-cyan-300 uppercase">
-          Eval Waveform
+          Eval
         </span>
         <span className="font-mono text-[11px] text-zinc-400">
           {activePoint ? `Ply ${activePoint.ply} • ${activePoint.evalLabel}` : 'Run a review to plot'}

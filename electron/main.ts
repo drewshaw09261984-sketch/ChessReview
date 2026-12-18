@@ -797,7 +797,10 @@ function createMainWindow(): void {
     minWidth: 960,
     minHeight: 680,
     backgroundColor: '#060911',
-    title: 'Chess Review Pro',
+    title: 'Chessin',
+    icon: app.isPackaged
+      ? path.join(process.resourcesPath, 'main_logo.png')
+      : path.join(__dirname, '..', '..', 'src', 'assets', 'main_logo.png'),
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,

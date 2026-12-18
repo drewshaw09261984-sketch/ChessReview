@@ -16,7 +16,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('Chess Review encountered a render error.', error, info.componentStack);
+    console.error('Chessin encountered a render error.', error, info.componentStack);
   }
 
   override render() {
@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         >
           <section className="w-full max-w-xl rounded-2xl border border-rose-400/35 bg-[#0b1222] p-6 shadow-[0_0_32px_rgba(244,63,94,0.12)]">
             <p className="text-xs font-semibold tracking-widest text-rose-300 uppercase">Application error</p>
-            <h1 className="mt-2 text-lg font-bold text-zinc-100">Chess Review could not render this view.</h1>
+            <h1 className="mt-2 text-lg font-bold text-zinc-100">Chessin could not render this view.</h1>
             <p className="mt-2 break-words text-sm text-zinc-300">{this.state.error.message}</p>
             <button
               type="button"

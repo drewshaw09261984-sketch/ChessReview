@@ -22,100 +22,122 @@ export type MoveClass =
   | 'best'
   | 'excellent'
   | 'good'
+  | 'tricky'
   | 'inaccuracy'
   | 'mistake'
   | 'miss'
   | 'blunder';
 
+export type MoveClassification = MoveClass;
+
+export interface MoveClassificationMetadata {
+  isSacrifice: boolean;
+  isCapture: boolean;
+  isRecapture: boolean;
+  isRetreat: boolean;
+  createsThreat: boolean;
+  pvGap: number;
+  epLoss: number;
+  triggerReason: string | null;
+}
+
 export interface MoveClassMeta {
   id: MoveClass;
   label: string;
-  symbol: string;
   color: string;
   bgColor: string;
   borderColor: string;
+  tooltip: string;
 }
 
 export const MOVE_CLASS_META: Record<MoveClass, MoveClassMeta> = {
   book: {
     id: 'book',
     label: 'Book',
-    symbol: '📖',
     color: '#fde68a',
     bgColor: '#78532a',
-    borderColor: '#d9a05b'
+    borderColor: '#d9a05b',
+    tooltip: 'Book move'
   },
   brilliant: {
     id: 'brilliant',
     label: 'Brilliant',
-    symbol: '!!',
     color: '#06141b',
     bgColor: '#22d3ee',
-    borderColor: '#67e8f9'
+    borderColor: '#67e8f9',
+    tooltip: 'Brilliant: good piece sacrifice'
   },
   great: {
     id: 'great',
     label: 'Great',
-    symbol: '!',
     color: '#082f49',
     bgColor: '#38bdf8',
-    borderColor: '#7dd3fc'
+    borderColor: '#7dd3fc',
+    tooltip: 'Great: only good move or decisive position change'
   },
   best: {
     id: 'best',
     label: 'Best',
-    symbol: '★',
     color: '#052e16',
     bgColor: '#22c55e',
-    borderColor: '#86efac'
+    borderColor: '#86efac',
+    tooltip: 'Best move'
   },
   excellent: {
     id: 'excellent',
     label: 'Excellent',
-    symbol: '👍',
     color: '#1a2e05',
     bgColor: '#84cc16',
-    borderColor: '#bef264'
+    borderColor: '#bef264',
+    tooltip: 'Excellent move'
   },
   good: {
     id: 'good',
     label: 'Good',
-    symbol: '✓',
     color: '#052e16',
     bgColor: '#4ade80',
-    borderColor: '#86efac'
+    borderColor: '#86efac',
+    tooltip: 'Good move'
+  },
+  tricky: {
+    id: 'tricky',
+    label: 'Tricky',
+    color: '#faf5ff',
+    bgColor: '#7c3aed',
+    borderColor: '#c4b5fd',
+    tooltip: 'Tricky: creates a difficult tactical threat'
   },
   inaccuracy: {
     id: 'inaccuracy',
     label: 'Inaccuracy',
-    symbol: '?!',
     color: '#422006',
     bgColor: '#facc15',
-    borderColor: '#fef08a'
+    borderColor: '#fef08a',
+    tooltip: 'Inaccuracy'
   },
   mistake: {
     id: 'mistake',
     label: 'Mistake',
-    symbol: '?',
     color: '#431407',
     bgColor: '#fb923c',
-    borderColor: '#fdba74'
+    borderColor: '#fdba74',
+    tooltip: 'Mistake'
   },
   miss: {
     id: 'miss',
     label: 'Miss',
-    symbol: '×',
     color: '#fef2f2',
     bgColor: '#f43f5e',
-    borderColor: '#fda4af'
+    borderColor: '#fda4af',
+    tooltip: 'Missed a winning chance'
   },
   blunder: {
     id: 'blunder',
     label: 'Blunder',
-    symbol: '??',
     color: '#fef2f2',
     bgColor: '#dc2626',
-    borderColor: '#fca5a5'
+    borderColor: '#fca5a5',
+    tooltip: 'Blunder'
   }
 };
 

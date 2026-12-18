@@ -1,6 +1,6 @@
 # Third-party acknowledgements
 
-Chess Review Pro is an offline-first desktop application. Network access is only used when the user explicitly imports games from Chess.com or Lichess.
+Chessin is an offline-first desktop application. Network access is only used when the user explicitly imports games from Chess.com or Lichess.
 
 ## Chess engine
 
@@ -18,4 +18,4 @@ Opening names and ECO entries in `src/data/openings.json` are derived from `lich
 
 ## Code signing
 
-Phase 7 builds remain unsigned; no signing certificate or publisher identity is configured. Code signing is deferred until a distribution identity is selected and must be revisited before public release. No Windows installer is built as part of this phase.
+Phase 7 builds remain unsigned; no signing certificate or publisher identity is configured. Code signing is deferred until a distribution identity is selected and must be revisited before public release. The unsigned Windows NSIS installer is written to `release/Chessin Setup 0.1.0.exe`.

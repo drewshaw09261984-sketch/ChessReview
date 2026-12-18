@@ -1,4 +1,4 @@
-# Chess Review Pro: Playbook
+# Chessin: Playbook
 
 ## Setup
 1. Download Stockfish 19 from https://stockfishchess.org/download/ into `engine/`. Its universal build picks the right CPU code itself.

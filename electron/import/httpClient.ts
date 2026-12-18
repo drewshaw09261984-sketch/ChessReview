@@ -1,5 +1,5 @@
 export const IMPORT_USER_AGENT =
-  'ChessReviewPro/0.1.0 (desktop-offline-chess-review; https://github.com/official-stockfish/Stockfish)';
+  'Chessin/0.1.0 (offline-chess-review; https://github.com/official-stockfish/Stockfish)';
 
 export const RATE_LIMIT_WAIT_MS = 60_000;
 

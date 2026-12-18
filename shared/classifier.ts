@@ -1,9 +1,10 @@
-import { Chess } from 'chess.js';
+import { Chess, type Square } from 'chess.js';
 import { computeMoveAccuracy, computeSideSummary, type GradedMoveItem } from './accuracy';
 import { detectGameOpening, lookupOpeningByFen } from './openings';
 import { computeSacrificeMargin } from './see';
 import type {
   MoveClass,
+  MoveClassificationMetadata,
   PositionAnalysisRecord,
   ReviewSummary,
   Score,
@@ -15,10 +16,11 @@ import {
   isForcedMateAgainst,
   isForcedMateFor,
   mateInMovesFor,
+  scoreToExpectedPoints,
   scoreToWhiteWinProb
 } from './winProb';
 
-export const CLASSIFIER_VERSION = 1;
+export const CLASSIFIER_VERSION = 3;
 
 export interface ClassifyMoveInput {
   ply: number; // 1-based move ply
@@ -36,6 +38,7 @@ export interface ClassifyMoveInput {
   secondScore: Score | null;
   oppLastDelta: number | null;
   yourWinProbBeforeOppError: number | null;
+  playerRating?: number;
 }
 
 export interface ClassifiedMoveResult {
@@ -45,6 +48,8 @@ export interface ClassifiedMoveResult {
   before: number;
   after: number;
   alt: number;
+  epLoss: number;
+  metadata: MoveClassificationMetadata;
 }
 
 function isMoveRecapture(
@@ -83,6 +88,38 @@ function isCaptureMove(fenBefore: string, moveUci: string): boolean {
   }
 }
 
+function isRetreatMove(moveUci: string, moverColor: 'w' | 'b'): boolean {
+  const fromRank = Number.parseInt(moveUci[1] ?? '1', 10);
+  const toRank = Number.parseInt(moveUci[3] ?? '1', 10);
+  return moverColor === 'w' ? toRank < fromRank : toRank > fromRank;
+}
+
+function createsFork(fenAfter: string, moveUci: string, moverColor: 'w' | 'b'): boolean {
+  const chess = new Chess(fenAfter);
+  const to = moveUci.slice(2, 4);
+  let attackedCount = 0;
+
+  for (let rowIndex = 0; rowIndex < 8; rowIndex++) {
+    for (let columnIndex = 0; columnIndex < 8; columnIndex++) {
+      const piece = chess.board()[rowIndex]?.[columnIndex];
+      if (
+        piece &&
+        piece.color !== moverColor &&
+        piece.type !== 'k' &&
+        piece.type !== 'p' &&
+        chess.isAttacked(
+          `${String.fromCharCode(97 + columnIndex)}${8 - rowIndex}` as Square,
+          moverColor
+        )
+      ) {
+        attackedCount++;
+      }
+    }
+  }
+
+  return attackedCount >= 2 && chess.isAttacked(to as Square, moverColor);
+}
+
 export function classifyMove(input: ClassifyMoveInput): ClassifiedMoveResult {
   const {
     ply,
@@ -99,7 +136,8 @@ export function classifyMove(input: ClassifyMoveInput): ClassifiedMoveResult {
     bestMoveUci,
     secondScore,
     oppLastDelta,
-    yourWinProbBeforeOppError
+    yourWinProbBeforeOppError,
+    playerRating = 1500
   } = input;
 
   const metrics = computeMoveWinProbMetrics({
@@ -114,72 +152,117 @@ export function classifyMove(input: ClassifyMoveInput): ClassifiedMoveResult {
   });
 
   const { before, after, alt, delta, playedPv1 } = metrics;
-  const accuracy = computeMoveAccuracy(delta);
+  const whiteBeforeEp = scoreToExpectedPoints(beforeScore, playerRating, beforeTerminal);
+  const whiteAfterEp = scoreToExpectedPoints(afterScore, playerRating, afterTerminal);
+  const beforeEp = moverColor === 'w' ? whiteBeforeEp : 1 - whiteBeforeEp;
+  const afterEp = moverColor === 'w' ? whiteAfterEp : 1 - whiteAfterEp;
+  const epLoss = playedPv1 ? 0 : Math.max(0, beforeEp - afterEp);
 
-  // 1. book: ply <= 32, resulting position is in the opening index, delta <= 5.5
-  if (ply <= 32 && delta <= 5.5 && lookupOpeningByFen(fenAfter) !== null) {
-    return { classification: 'book', accuracy, delta, before, after, alt };
+  const secondWhiteEp =
+    secondScore === null ? beforeEp : scoreToExpectedPoints(secondScore, playerRating, null);
+  const altEp = moverColor === 'w' ? secondWhiteEp : 1 - secondWhiteEp;
+  const pvGap = Math.max(0, beforeEp - altEp);
+
+  const chessBefore = new Chess(fenBefore);
+  const chessAfter = new Chess(fenAfter);
+  const isCapture = chessBefore
+    .moves({ verbose: true })
+    .some((move) => `${move.from}${move.to}${move.promotion ?? ''}` === moveUci && move.isCapture());
+  const isRecapture = isMoveRecapture(fenBefore, moveUci, prevMoveUci, prevMoveWasCapture);
+  const isRetreat = isRetreatMove(moveUci, moverColor);
+  const isSacrifice = computeSacrificeMargin(fenBefore, fenAfter, moveUci) >= 2;
+  const createsThreat =
+    isSacrifice ||
+    chessAfter.isCheck() ||
+    isForcedMateFor(afterScore, afterTerminal, moverColor) ||
+    createsFork(fenAfter, moveUci, moverColor);
+
+  const accuracy = computeMoveAccuracy(epLoss * 100);
+  const makeResult = (
+    classification: MoveClass,
+    triggerReason: string | null = null
+  ): ClassifiedMoveResult => ({
+    classification,
+    accuracy,
+    delta,
+    before,
+    after,
+    alt,
+    epLoss,
+    metadata: {
+      isSacrifice,
+      isCapture,
+      isRecapture,
+      isRetreat,
+      createsThreat,
+      pvGap,
+      epLoss,
+      triggerReason
+    }
+  });
+
+  if (ply <= 32 && epLoss <= 0.05 && lookupOpeningByFen(fenAfter) !== null) {
+    return makeResult('book', 'Move exists in the local opening index');
   }
 
-  // 2. blunder: allows a forced mate that didn't exist
   const hadMateAgainstBefore = isForcedMateAgainst(beforeScore, beforeTerminal, moverColor);
   const hasMateAgainstAfter = isForcedMateAgainst(afterScore, afterTerminal, moverColor);
   if (!hadMateAgainstBefore && hasMateAgainstAfter) {
-    return { classification: 'blunder', accuracy, delta, before, after, alt };
+    return makeResult('blunder');
   }
 
-  // 3. miss: had mate in <= 5 and lost it
+  if (
+    epLoss <= 0.02 &&
+    isSacrifice &&
+    afterEp >= 0.35 &&
+    beforeEp < 0.985 &&
+    altEp < 0.65 &&
+    new Chess(fenBefore).moves().length >= 2
+  ) {
+    return makeResult('brilliant', 'Good piece sacrifice');
+  }
+
+  const gameChanging =
+    (beforeEp < 0.35 && afterEp >= 0.45) ||
+    (beforeEp >= 0.35 && beforeEp < 0.65 && afterEp >= 0.65);
+  if (
+    gameChanging ||
+    (playedPv1 && pvGap >= 0.15 && !isRecapture)
+  ) {
+    return makeResult('great', gameChanging ? 'Decisive position change' : 'Only good move');
+  }
+
+  if (
+    epLoss > 0.02 &&
+    epLoss <= 0.10 &&
+    !playedPv1 &&
+    createsThreat &&
+    !isRecapture &&
+    !isRetreat
+  ) {
+    return makeResult('tricky', 'Creates a difficult tactical threat');
+  }
+
   const prevMateIn = mateInMovesFor(beforeScore, moverColor);
   const stillHasMateAfter = isForcedMateFor(afterScore, afterTerminal, moverColor);
-  if (prevMateIn !== null && prevMateIn <= 5 && !stillHasMateAfter) {
-    return { classification: 'miss', accuracy, delta, before, after, alt };
+  if ((prevMateIn !== null && prevMateIn <= 5 && !stillHasMateAfter) ||
+      (oppLastDelta !== null && oppLastDelta > 11 &&
+       yourWinProbBeforeOppError !== null && beforeEp >= 0.65 && afterEp < 0.65)) {
+    return makeResult('miss', 'Missed a winning chance');
   }
 
-  const legalMoveCount = new Chess(fenBefore).moves().length;
-
-  // 4. brilliant: delta <= 0.2; sacrifices >= 2 points (opponent's best SEE capture minus what this move took); after >= 50; alt < 90; >= 2 legal moves
-  if (delta <= 0.2 && after >= 50 && alt < 90 && legalMoveCount >= 2) {
-    const sacrificeMargin = computeSacrificeMargin(fenBefore, fenAfter, moveUci);
-    if (sacrificeMargin >= 2) {
-      return { classification: 'brilliant', accuracy, delta, before, after, alt };
-    }
-  }
-
-  // 5. great: played PV1; before - alt >= 15; >= 2 legal moves; not a recapture
-  if (
-    playedPv1 &&
-    before - alt >= 15 &&
-    legalMoveCount >= 2 &&
-    !isMoveRecapture(fenBefore, moveUci, prevMoveUci, prevMoveWasCapture)
-  ) {
-    return { classification: 'great', accuracy, delta, before, after, alt };
-  }
-
-  // 6. best: PV1 or delta <= 0.5
-  if (playedPv1 || delta <= 0.5) {
-    return { classification: 'best', accuracy, delta, before, after, alt };
-  }
-
-  // 7. miss: opponent's last delta > 11; your delta >= 10; after >= (your Win% before their error - 5)
-  if (
-    oppLastDelta !== null &&
-    oppLastDelta > 11 &&
-    delta >= 10 &&
-    yourWinProbBeforeOppError !== null &&
-    after >= yourWinProbBeforeOppError - 5
-  ) {
-    return { classification: 'miss', accuracy, delta, before, after, alt };
-  }
-
-  // 8-12. delta thresholds
-  if (delta <= 2.5) return { classification: 'excellent', accuracy, delta, before, after, alt };
-  if (delta <= 5.5) return { classification: 'good', accuracy, delta, before, after, alt };
-  if (delta <= 11) return { classification: 'inaccuracy', accuracy, delta, before, after, alt };
-  if (delta <= 20) return { classification: 'mistake', accuracy, delta, before, after, alt };
-  return { classification: 'blunder', accuracy, delta, before, after, alt };
+  if (playedPv1 || epLoss === 0) return makeResult('best', 'Matches engine PV1');
+  if (epLoss <= 0.02) return makeResult('excellent');
+  if (epLoss <= 0.05) return makeResult('good');
+  if (epLoss <= 0.10) return makeResult('inaccuracy');
+  if (epLoss <= 0.20) return makeResult('mistake');
+  return makeResult('blunder');
 }
 
-export function gradeGamePositions(positions: readonly PositionAnalysisRecord[]): {
+export function gradeGamePositions(
+  positions: readonly PositionAnalysisRecord[],
+  ratings?: { w: number; b: number }
+): {
   gradedPositions: StoredPositionRow[];
   summary: ReviewSummary;
 } {
@@ -238,7 +321,8 @@ export function gradeGamePositions(positions: readonly PositionAnalysisRecord[])
       bestMoveUci: prevPos.bestPv[0] ?? null,
       secondScore: prevPos.secondScore,
       oppLastDelta: prevDelta,
-      yourWinProbBeforeOppError
+      yourWinProbBeforeOppError,
+      playerRating: ratings?.[moverColor] ?? 1500
     });
 
     const whiteWinAfter = scoreToWhiteWinProb(currPos.bestScore, currPos.terminal);

@@ -7,6 +7,41 @@ export function clampCp(cp: number): number {
   return Math.max(-CP_CLAMP, Math.min(CP_CLAMP, cp));
 }
 
+export function ratingAdjustedSteepness(rating: number): number {
+  const normalized = Math.max(400, Math.min(2800, Number.isFinite(rating) ? rating : 1500));
+  return WIN_PROB_COEFF * (0.65 + 0.35 * normalized / 1500);
+}
+
+export function cpToExpectedPoints(cp: number, rating: number = 1500): number {
+  const clamped = clampCp(cp);
+  const k = ratingAdjustedSteepness(rating);
+  const ep = 1 / (1 + Math.exp(k * clamped));
+  return Math.max(0, Math.min(1, ep));
+}
+
+export function scoreToExpectedPoints(
+  score: Score,
+  rating: number = 1500,
+  terminal?: TerminalState | null
+): number {
+  if (terminal) {
+    if (terminal.outcome === 'checkmate') {
+      return terminal.winner === 'w' ? 1 : terminal.winner === 'b' ? 0 : 0.5;
+    }
+    return 0.5;
+  }
+
+  if ('mate' in score) {
+    if (score.mate === 0) return 0.5;
+    if (score.mate > 0) {
+      return Math.max(0.95, 0.985 - 0.005 * Math.max(0, score.mate - 1));
+    }
+    return Math.min(0.05, 0.001 * Math.max(0, Math.abs(score.mate) - 1));
+  }
+
+  return cpToExpectedPoints(score.cp, rating);
+}
+
 export function scoreToWhiteWinProb(score: Score, terminal?: TerminalState | null): number {
   if (terminal) {
     if (terminal.outcome === 'checkmate') {

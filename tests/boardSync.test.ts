@@ -119,9 +119,9 @@ describe('boardSync: arrows, eval bar, destination badge, and audio safety', () 
     expect(mateEval).toEqual({ whitePercent: 100, label: 'M4', hasEval: true });
   });
 
-  it('computes destination badge and last move squares across all 10 MoveClass labels', () => {
+  it('computes destination badge and last move squares across all 11 MoveClass labels', () => {
     const classes = Object.keys(MOVE_CLASS_META) as MoveClass[];
-    expect(classes).toHaveLength(10);
+    expect(classes).toHaveLength(11);
 
     for (const cls of classes) {
       const node = makeNode({ uci: 'e2e4', classification: cls });

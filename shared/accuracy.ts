@@ -93,6 +93,7 @@ export function createEmptyMoveClassCounts(): MoveClassCounts {
     best: 0,
     excellent: 0,
     good: 0,
+    tricky: 0,
     inaccuracy: 0,
     mistake: 0,
     miss: 0,

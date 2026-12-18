@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Activity, AlertTriangle, BookOpen, Cpu, Download, LayoutGrid, Library, Pause, Play, Sliders } from 'lucide-react';
+import { Activity, AlertTriangle, BookOpen, Download, LayoutGrid, Library, Pause, Play, Sliders } from 'lucide-react';
 import { isAnalysisCurrent } from '../shared/boardSync';
 import { generateCoachFeedback, type CoachFeedback } from '../shared/coach';
 import { getBoardShortcut } from './keyboardShortcuts';
@@ -55,6 +55,7 @@ import { MoveList } from './components/Review/MoveList';
 import { RetryDrillPanel, type ActiveDrillState } from './components/Review/RetryDrillPanel';
 import { ReviewSummary } from './components/Review/ReviewSummary';
 import { TopLinesPanel, type BoardPreviewPayload } from './components/Review/TopLinesPanel';
+import mainLogo from './assets/main_logo.png';
 
 type ActiveTab = 'board' | 'diagnostics';
 
@@ -1082,15 +1083,11 @@ export function App() {
       {/* Sci-Fi Tactical HUD Top Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-cyan-400/20 bg-[#060911]/90 px-5 py-2.5 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-400/45 bg-cyan-500/10 shadow-[0_0_12px_rgba(0,240,255,0.2)]">
-            <Cpu className="h-4 w-4 text-cyan-300" />
-          </div>
-          <div>
-            <div className="text-sm font-bold tracking-wide text-zinc-100">CHESS REVIEW PRO</div>
-            <div className="text-[10px] tracking-widest text-cyan-300/75 uppercase">
-              Offline Tactical Analysis HUD
-            </div>
-          </div>
+          <img
+            src={mainLogo}
+            alt="Chessin' logo"
+            className="h-12 w-12 shrink-0 object-contain p-1"
+          />
         </div>
 
         <div className="flex items-center gap-2">
@@ -1245,23 +1242,6 @@ export function App() {
               currentPly={currentPly}
               onSelectPly={handleSelectGraphPly}
             />
-          </div>
-
-          <div className="flex min-h-[420px] flex-col gap-3">
-            <ReviewSummary
-              liveOpening={liveOpening}
-              preset={reviewPreset}
-              onChangePreset={setReviewPreset}
-              reviewProgress={reviewProgress}
-              reviewError={reviewError}
-              activeReview={activeReview}
-              savedReviews={savedReviews}
-              hasBoardMoves={tree.root.children.length > 0}
-              onReviewBoardMoves={handleReviewBoardMoves}
-              onReviewPgn={handleReviewPgn}
-              onCancelReview={handleCancelReview}
-              onSelectSavedReview={handleSelectSavedReview}
-            />
 
             <RetryDrillPanel
               hasReview={activeReview !== null}
@@ -1281,6 +1261,23 @@ export function App() {
               isPlayingFollowUp={followUpPlayback !== null}
               followUpStepIndex={followUpPlayback?.stepIndex ?? 0}
               onToggleFollowUp={handleToggleFollowUp}
+            />
+          </div>
+
+          <div className="flex min-h-[420px] flex-col gap-3">
+            <ReviewSummary
+              liveOpening={liveOpening}
+              preset={reviewPreset}
+              onChangePreset={setReviewPreset}
+              reviewProgress={reviewProgress}
+              reviewError={reviewError}
+              activeReview={activeReview}
+              savedReviews={savedReviews}
+              hasBoardMoves={tree.root.children.length > 0}
+              onReviewBoardMoves={handleReviewBoardMoves}
+              onReviewPgn={handleReviewPgn}
+              onCancelReview={handleCancelReview}
+              onSelectSavedReview={handleSelectSavedReview}
             />
 
             <TopLinesPanel

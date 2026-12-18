@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowUp, ChevronDown, ChevronRight, GitBranch, Trash2 } from 'lucide-react';
 import { findNode, getPathToNode } from '../../../shared/moveTree';
-import { MOVE_CLASS_META, type MoveNode } from '../../../shared/types';
+import { type MoveNode } from '../../../shared/types';
 import { MoveBadge } from '../Board/MoveBadge';
 
 interface MoveListProps {
@@ -181,12 +181,7 @@ function VariationBranch({
                   >
                     <span>{item.node.san}</span>
                     {item.node.classification && (
-                      <span
-                        className="text-[10px]"
-                        style={{ color: MOVE_CLASS_META[item.node.classification].bgColor }}
-                      >
-                        {MOVE_CLASS_META[item.node.classification].symbol}
-                      </span>
+                      <MoveBadge classification={item.node.classification} size="inline" />
                     )}
                   </button>
                 </span>

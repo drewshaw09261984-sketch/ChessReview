@@ -2,7 +2,7 @@ import { Chess } from 'chess.js';
 import { describe, expect, it } from 'vitest';
 import { classifyMove, gradeGamePositions } from '../shared/classifier';
 import type { PositionAnalysisRecord } from '../shared/types';
-import { scoreToWhiteWinProb } from '../shared/winProb';
+import { cpToExpectedPoints, scoreToWhiteWinProb } from '../shared/winProb';
 
 describe('move classifier & Phase 3 gate rules', () => {
   it('grades allowing mate in a lost position as blunder', () => {
@@ -195,5 +195,163 @@ describe('move classifier & Phase 3 gate rules', () => {
     });
     expect(bookRes.classification).toBe('book');
     expect(scoreToWhiteWinProb({ cp: 0 })).toBe(50);
+  });
+
+  it('uses rating-adjusted EP and gives the same cp drop a higher label for stronger players', () => {
+    const ep800Before = cpToExpectedPoints(100, 800);
+    const ep800After = cpToExpectedPoints(0, 800);
+    const ep2000Before = cpToExpectedPoints(100, 2000);
+    const ep2000After = cpToExpectedPoints(0, 2000);
+
+    expect(ep2000Before - ep2000After).toBeGreaterThan(ep800Before - ep800After);
+
+    const base = {
+      ply: 1,
+      moverColor: 'w' as const,
+      fenBefore: '7k/8/8/8/8/8/8/6K1 w - - 0 1',
+      fenAfter: '7k/8/8/8/8/8/8/6K1 w - - 0 1',
+      moveUci: 'g1g2',
+      prevMoveUci: null,
+      prevMoveWasCapture: false,
+      beforeScore: { cp: 100 } as const,
+      afterScore: { cp: 0 } as const,
+      bestMoveUci: 'g1g1',
+      secondScore: { cp: 0 } as const,
+      oppLastDelta: null,
+      yourWinProbBeforeOppError: null
+    };
+
+    expect(classifyMove({ ...base, playerRating: 800 }).classification).not.toBe('blunder');
+    expect(classifyMove({ ...base, playerRating: 2000 }).epLoss).toBeGreaterThan(
+      classifyMove({ ...base, playerRating: 800 }).epLoss
+    );
+  });
+
+  it('does not blunder a winning position that remains a strong mate or plus-centipawn position', () => {
+    const fen = '7k/8/8/8/8/8/5R2/6K1 w - - 0 1';
+    const result = classifyMove({
+      ply: 1,
+      moverColor: 'w',
+      fenBefore: fen,
+      fenAfter: fen,
+      moveUci: 'f2f8',
+      prevMoveUci: null,
+      prevMoveWasCapture: false,
+      beforeScore: { mate: 2 },
+      afterScore: { cp: 700 },
+      bestMoveUci: 'f2f8',
+      secondScore: { cp: 650 },
+      oppLastDelta: null,
+      yourWinProbBeforeOppError: null
+    });
+
+    expect(result.classification).not.toBe('blunder');
+  });
+
+  it('does not classify an already-winning sacrifice as brilliant', () => {
+    const fenBefore = '5rk1/1q3ppp/8/8/8/7P/4QPP1/4R1K1 w - - 0 25';
+    const chess = new Chess(fenBefore);
+    chess.move({ from: 'e2', to: 'e8' });
+
+    const result = classifyMove({
+      ply: 49,
+      moverColor: 'w',
+      fenBefore,
+      fenAfter: chess.fen(),
+      moveUci: 'e2e8',
+      prevMoveUci: null,
+      prevMoveWasCapture: false,
+      beforeScore: { mate: 1 },
+      afterScore: { cp: 0 },
+      bestMoveUci: 'e2e8',
+      secondScore: { cp: 0 },
+      oppLastDelta: null,
+      yourWinProbBeforeOppError: null
+    });
+
+    expect(result.classification).not.toBe('brilliant');
+  });
+
+  it('fails Tricky on a PV1 move, a simple recapture, and a retreat', () => {
+    const fen = '7k/8/8/8/8/8/5R2/6K1 w - - 0 1';
+    const chess = new Chess(fen);
+    chess.move({ from: 'f2', to: 'f8' });
+
+    const pv1 = classifyMove({
+      ply: 1,
+      moverColor: 'w',
+      fenBefore: fen,
+      fenAfter: chess.fen(),
+      moveUci: 'f2f8',
+      prevMoveUci: null,
+      prevMoveWasCapture: false,
+      beforeScore: { cp: 200 },
+      afterScore: { cp: 100 },
+      bestMoveUci: 'f2f8',
+      secondScore: { cp: 180 },
+      oppLastDelta: null,
+      yourWinProbBeforeOppError: null
+    });
+    expect(pv1.classification).not.toBe('tricky');
+
+    const recapture = classifyMove({
+      ply: 1,
+      moverColor: 'w',
+      fenBefore: '5r1k/8/8/8/8/8/5R2/6K1 w - - 0 1',
+      fenAfter: '5R1k/8/8/8/8/8/8/6K1 b - - 0 1',
+      moveUci: 'f2f8',
+      prevMoveUci: 'g8f8',
+      prevMoveWasCapture: true,
+      beforeScore: { cp: 200 },
+      afterScore: { cp: 100 },
+      bestMoveUci: 'f2a2',
+      secondScore: { cp: 180 },
+      oppLastDelta: null,
+      yourWinProbBeforeOppError: null
+    });
+    expect(recapture.classification).not.toBe('tricky');
+
+    const retreat = classifyMove({
+      ply: 1,
+      moverColor: 'w',
+      fenBefore: '6k1/8/8/8/8/8/5R2/6K1 w - - 0 1',
+      fenAfter: '6k1/8/8/8/8/8/8/5RK1 b - - 0 1',
+      moveUci: 'f2f1',
+      prevMoveUci: null,
+      prevMoveWasCapture: false,
+      beforeScore: { cp: 200 },
+      afterScore: { cp: 100 },
+      bestMoveUci: 'f2a2',
+      secondScore: { cp: 180 },
+      oppLastDelta: null,
+      yourWinProbBeforeOppError: null
+    });
+    expect(retreat.classification).not.toBe('tricky');
+  });
+
+  it('grades a non-PV1 tactical check as tricky', () => {
+    const fenBefore = '7k/8/8/8/8/8/5R2/6K1 w - - 0 1';
+    const chess = new Chess(fenBefore);
+    chess.move({ from: 'f2', to: 'f8' });
+
+    const result = classifyMove({
+      ply: 1,
+      moverColor: 'w',
+      fenBefore,
+      fenAfter: chess.fen(),
+      moveUci: 'f2f8',
+      prevMoveUci: null,
+      prevMoveWasCapture: false,
+      beforeScore: { cp: 200 },
+      afterScore: { cp: 100 },
+      bestMoveUci: 'f2a2',
+      secondScore: { cp: 180 },
+      oppLastDelta: null,
+      yourWinProbBeforeOppError: null
+    });
+
+    expect(result.delta).toBeGreaterThanOrEqual(2.5);
+    expect(result.delta).toBeLessThanOrEqual(11);
+    expect(result.classification).toBe('tricky');
   });
 });

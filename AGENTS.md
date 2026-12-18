@@ -1,4 +1,4 @@
-# AGENTS.md: Chess Review Pro
+# AGENTS.md: Chessin
 
 Offline-first desktop game review: Stockfish analysis, Top 5 lines, 10-label move grading, rule-based coach, local library. Network is used only for game import.
 

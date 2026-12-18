@@ -9,6 +9,7 @@ import {
   type SavedReviewListItem,
   type SavedReviewRecord
 } from '../../../shared/types';
+import { MoveBadge } from '../Board/MoveBadge';
 
 interface ReviewSummaryProps {
   liveOpening: { eco: string; name: string };
@@ -32,6 +33,7 @@ const ORDERED_CLASSES: MoveClass[] = [
   'excellent',
   'good',
   'book',
+  'tricky',
   'inaccuracy',
   'mistake',
   'miss',
@@ -304,7 +306,7 @@ export function ReviewSummary({
         </div>
       )}
 
-      {/* Summary Accuracy, Elo Estimate, Phase Accuracy, and 10 Label Counts */}
+      {/* Summary Accuracy, Elo Estimate, Phase Accuracy, and 11 Label Counts */}
       {summary && activeReview && (
         <div className="space-y-2.5">
           {/* Accuracy + Elo Estimate Header */}
@@ -359,26 +361,16 @@ export function ReviewSummary({
             ))}
           </div>
 
-          {/* 10 Label Counts */}
+          {/* 11 Label Counts */}
           <div className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-[#060911]/80 p-2.5 text-[11px]">
             {ORDERED_CLASSES.map((cls) => {
-              const meta = MOVE_CLASS_META[cls];
               const wCount = summary.white.counts[cls];
               const bCount = summary.black.counts[cls];
               return (
                 <div key={cls} className="flex items-center justify-between gap-1.5">
                   <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                    <span
-                      style={{
-                        color: meta.color,
-                        backgroundColor: meta.bgColor,
-                        borderColor: meta.borderColor
-                      }}
-                      className="inline-flex h-4 w-5 items-center justify-center rounded border text-[9px] font-bold"
-                    >
-                      {meta.symbol}
-                    </span>
-                    <span>{meta.label}</span>
+                    <MoveBadge classification={cls} size="inline" />
+                    <span>{MOVE_CLASS_META[cls].label}</span>
                   </span>
                   <span className="font-mono text-zinc-400">
                     <span className={wCount > 0 ? 'font-semibold text-zinc-100' : ''}>{wCount}</span>

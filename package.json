@@ -1,5 +1,5 @@
 {
-  "name": "chess-review-pro",
+  "name": "chessin",
   "version": "0.1.0",
   "private": true,
   "description": "Offline-first desktop chess game review with Stockfish 19",
@@ -16,8 +16,9 @@
     "dist:win": "npm run build && electron-builder --win nsis"
   },
   "build": {
-    "appId": "com.chessreviewpro.app",
-    "productName": "Chess Review Pro",
+    "appId": "com.chessin.app",
+    "productName": "Chessin",
+    "icon": "src/assets/main_logo.png",
     "npmRebuild": false,
     "asarUnpack": [
       "**/*.node"
@@ -31,6 +32,10 @@
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "src/assets/main_logo.png",
+        "to": "main_logo.png"
+      },
       {
         "from": "engine",
         "to": "engine",
