@@ -18,7 +18,8 @@ import {
   computeBoardArrows,
   computeDestinationBadge,
   computeEvalBarState,
-  computeLastMoveSquares
+  computeLastMoveSquares,
+  type AlternativeLineSelection
 } from '../../../shared/boardSync';
 import {
   BOARD_THEMES,
@@ -53,6 +54,7 @@ interface ChessBoardPanelProps {
   expectedRequestId: number;
   orientation: 'white' | 'black';
   showArrows: boolean;
+  selectedLine: AlternativeLineSelection;
   isAutoplaying: boolean;
   muted: boolean;
   canGoBack: boolean;
@@ -62,6 +64,7 @@ interface ChessBoardPanelProps {
   onToggleAutoplay: () => void;
   onToggleArrows: () => void;
   onToggleMute: () => void;
+  onCycleAlternativeLine: () => void;
   onGoStart: () => void;
   onGoBack: () => void;
   onGoForward: () => void;
@@ -81,6 +84,7 @@ export function ChessBoardPanel({
   expectedRequestId,
   orientation,
   showArrows,
+  selectedLine,
   isAutoplaying,
   muted,
   canGoBack,
@@ -90,6 +94,7 @@ export function ChessBoardPanel({
   onToggleAutoplay,
   onToggleArrows,
   onToggleMute,
+  onCycleAlternativeLine,
   onGoStart,
   onGoBack,
   onGoForward,
@@ -128,9 +133,10 @@ export function ChessBoardPanel({
         analysis,
         expectedRequestId,
         expectedMoves: historyUci,
-        showArrows
+        showArrows,
+        selectedLine
       }),
-    [currentNode, analysis, expectedRequestId, historyUci, showArrows]
+    [currentNode, analysis, expectedRequestId, historyUci, showArrows, selectedLine]
   );
 
   const evalState = useMemo(
@@ -296,7 +302,8 @@ export function ChessBoardPanel({
             {
               startSquare: drillOverlay.hintArrow.from,
               endSquare: drillOverlay.hintArrow.to,
-              color: 'rgba(34, 197, 94, 0.92)'
+              color: 'rgba(34, 197, 94, 0.92)',
+              role: 'hint'
             }
           ]
         : [];
@@ -304,7 +311,8 @@ export function ChessBoardPanel({
     return arrows.map((a) => ({
       startSquare: a.startSquare,
       endSquare: a.endSquare,
-      color: a.color
+      color: a.color,
+      role: a.role
     }));
   }, [arrows, drillOverlay, preview]);
 
@@ -381,17 +389,17 @@ export function ChessBoardPanel({
       data-preview-active={preview ? 'true' : 'false'}
       data-board-orientation={orientation}
       data-arrow-count={boardArrows.length}
-      data-arrow-roles={arrows.map((a) => `${a.role}:${a.startSquare}->${a.endSquare}`).join(',')}
+      data-arrow-roles={boardArrows.map((a) => `${a.role}:${a.startSquare}->${a.endSquare}`).join(',')}
       data-drill-hint-square={drillOverlay?.hintSquare ?? ''}
       data-drill-hint-arrow={
         drillOverlay?.hintArrow ? `${drillOverlay.hintArrow.from}->${drillOverlay.hintArrow.to}` : ''
       }
       data-badge-square={destinationBadge?.square ?? ''}
       data-badge-class={destinationBadge?.classification ?? ''}
-      className="flex flex-col gap-3"
+      className="flex w-fit max-w-full flex-col gap-3"
     >
       {/* Mechanical-arm / beveled-glass outer tactical clamp */}
-      <div className="relative rounded-2xl border border-cyan-400/30 bg-[#0b1222]/85 p-3 shadow-[0_0_32px_rgba(0,240,255,0.1)] backdrop-blur-md">
+      <div className="relative w-fit rounded-2xl border border-cyan-400/30 bg-[#0b1222]/85 p-3 shadow-[0_0_32px_rgba(0,240,255,0.1)] backdrop-blur-md">
         {/* Articulated corner clamps */}
         <span className="pointer-events-none absolute top-1.5 left-1.5 h-3 w-3 rounded-tl border-t-2 border-l-2 border-cyan-400" />
         <span className="pointer-events-none absolute top-1.5 right-1.5 h-3 w-3 rounded-tr border-t-2 border-r-2 border-cyan-400" />
@@ -399,24 +407,25 @@ export function ChessBoardPanel({
         <span className="pointer-events-none absolute right-1.5 bottom-1.5 h-3 w-3 rounded-br border-r-2 border-b-2 border-cyan-400" />
 
         {/* Metallic side arm indicators */}
-        <div className="mb-2 flex items-center justify-between px-1 text-[10px] font-semibold tracking-widest text-cyan-300/80 uppercase">
+        <div className="mb-2 flex items-center justify-center px-1 text-[10px] font-semibold tracking-widest text-cyan-300/80 uppercase">
           <div className="flex items-center gap-2">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#00f0ff]" />
             <span>{preview ? `PREVIEW // ${preview.label}` : 'TACTICAL GRID // FLAT-2D'}</span>
           </div>
-          <span className="font-mono text-zinc-400">
-            POV: {orientation.toUpperCase()} • {chess.turn() === 'w' ? 'WHITE TO MOVE' : 'BLACK TO MOVE'}
-          </span>
         </div>
 
         {/* EvalBar + Flat 2D Chessboard */}
-        <div className="flex items-stretch justify-center gap-3">
-          <div className="h-[min(64vw,520px)] max-h-[520px] min-h-[320px]">
+        <div className="flex w-fit min-w-0 items-stretch justify-start gap-1.5">
+          <div className="w-11 shrink-0">
             <EvalBar evalState={evalState} orientation={orientation} />
           </div>
 
           <div
-            className={`relative aspect-square w-[min(64vw,520px)] max-w-[520px] min-w-[320px] overflow-hidden rounded-lg border border-cyan-500/35 bg-[#060911] p-1 ${pieceFilterClass}`}
+            style={{
+              width:
+                'clamp(340px, min(calc(100dvh - 340px), calc(100vw - 900px)), 960px)'
+            }}
+            className={`relative aspect-square min-w-0 flex-none overflow-hidden rounded-lg border border-cyan-500/35 bg-[#060911] p-1 ${pieceFilterClass}`}
           >
             <Chessboard options={boardOptions} />
             {pendingPromotion && (
@@ -430,8 +439,8 @@ export function ChessBoardPanel({
         </div>
 
         {/* Arrow legend */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-400">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 px-1 text-[11px] text-zinc-400">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               Best
@@ -440,55 +449,30 @@ export function ChessBoardPanel({
               <span className="h-2 w-2 rounded-full bg-sky-400" />
               Played
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-amber-500" />
-              Lines 2–5
-            </span>
           </div>
-          <span className="font-mono text-[10px] text-cyan-300/75">
-            ←/→ step • ↑ start / ↓ end • Space play • F flip • R retry • E arrows • Alt+↑/↓ branch
-          </span>
         </div>
       </div>
 
       {/* Tactical Transport Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/25 bg-[#0b1222]/85 px-3 py-2 backdrop-blur-md">
-        <div className="flex items-center gap-1">
+      <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/25 bg-[#0b1222]/85 px-3 py-2 backdrop-blur-md">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             title="Start (Home)"
             disabled={!canGoBack}
             onClick={onGoStart}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
           >
-            <ChevronFirst className="h-4 w-4" />
+            <ChevronFirst className="h-5 w-5" />
           </button>
           <button
             type="button"
             title="Previous move (Left Arrow)"
             disabled={!canGoBack}
             onClick={onGoBack}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
           >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            title="Next move (Right Arrow)"
-            disabled={!canGoForward}
-            onClick={onGoForward}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            title="End of line (End)"
-            disabled={!canGoForward}
-            onClick={onGoEnd}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
-          >
-            <ChevronLast className="h-4 w-4" />
+            <ChevronLeft className="h-5 w-5" />
           </button>
           <button
             type="button"
@@ -499,23 +483,58 @@ export function ChessBoardPanel({
             onClick={onToggleAutoplay}
             className="rounded-lg border border-cyan-400/30 bg-[#060911]/80 p-1.5 text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10 disabled:opacity-35"
           >
-            {isAutoplaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            {isAutoplaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            title="Next move (Right Arrow)"
+            disabled={!canGoForward}
+            onClick={onGoForward}
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            title="End of line (End)"
+            disabled={!canGoForward}
+            onClick={onGoEnd}
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+          >
+            <ChevronLast className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            data-testid="cycle-analysis-line"
+            title="Cycle through engine lines 2–5"
+            aria-label={selectedLine === null ? 'Show alternative line: Off' : `Show alternative line ${selectedLine}`}
+            aria-pressed={selectedLine !== null}
+            onClick={onCycleAlternativeLine}
+            className={`ml-1 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+              selectedLine !== null
+                ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                : 'border-white/10 bg-[#060911]/80 text-zinc-400 hover:border-amber-400/40 hover:text-amber-200'
+            }`}
+          >
+            <Crosshair className="h-4 w-4" />
+            {selectedLine === null ? 'Lines: Off' : `Line #${selectedLine}`}
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
           <button
             type="button"
             title="Flip board (F)"
             onClick={onFlip}
             className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-[#060911]/80 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10"
           >
-            <FlipVertical2 className="h-3.5 w-3.5" />
+            <FlipVertical2 className="h-4 w-4 shrink-0" />
             Flip
           </button>
           <button
             type="button"
             title="Toggle engine arrows"
+            aria-pressed={showArrows}
             onClick={onToggleArrows}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
               showArrows
@@ -523,7 +542,7 @@ export function ChessBoardPanel({
                 : 'border-white/10 bg-[#060911]/80 text-zinc-400'
             }`}
           >
-            <Crosshair className="h-3.5 w-3.5" />
+            <Crosshair className="h-4 w-4 shrink-0" />
             Arrows
           </button>
           <button
@@ -537,7 +556,11 @@ export function ChessBoardPanel({
                 : 'border-cyan-400/25 bg-[#060911]/80 text-cyan-200 hover:border-cyan-300'
             }`}
           >
-            {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            {muted ? (
+              <VolumeX className="h-4 w-4 shrink-0" />
+            ) : (
+              <Volume2 className="h-4 w-4 shrink-0" />
+            )}
             {muted ? 'Muted' : 'Audio'}
           </button>
           <button
@@ -546,7 +569,7 @@ export function ChessBoardPanel({
             onClick={onResetBoard}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#060911]/80 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-amber-400/40 hover:text-amber-200"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-4 w-4 shrink-0" />
             Reset
           </button>
         </div>

@@ -589,6 +589,13 @@ function registerIpcHandlers(): void {
     }
   );
 
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_DELETE_GAME, (_event, rawId: unknown): boolean => {
+    if (typeof rawId !== 'number' || !Number.isSafeInteger(rawId) || rawId < 1) {
+      return false;
+    }
+    return appDb ? appDb.deleteGame(rawId) : false;
+  });
+
   ipcMain.handle(IPC_CHANNELS.SETTINGS_GET, (): AppSettings => {
     const defThreads = defaultThreadCount();
     return appDb

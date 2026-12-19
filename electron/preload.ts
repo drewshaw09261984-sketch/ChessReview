@@ -68,6 +68,7 @@ const api: ChessReviewApi = {
     ipcRenderer.invoke(IPC_CHANNELS.IMPORT_LICHESS, params),
   listLibraryGames: () => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LIST_GAMES),
   loadLibraryGame: (gameId: number) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LOAD_GAME, gameId),
+  deleteLibraryGame: (gameId: number) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_DELETE_GAME, gameId),
   getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET),
   updateSettings: (next: Partial<AppSettings>) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, next),
   evaluateDrillMove: (request: DrillEvaluateRequest) =>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, Library, Plus, Search } from 'lucide-react';
+import { ChevronLeft, Library, Minus, Plus, Search } from 'lucide-react';
 import type { LibraryGameItem } from '../../../shared/types';
 
 interface LibrarySidebarProps {
@@ -9,6 +9,8 @@ interface LibrarySidebarProps {
   onClose: () => void;
   onOpenImport: () => void;
   onSelectGame: (gameId: number) => void;
+  onDeleteGame: (gameId: number) => void;
+  deleteDisabled?: boolean;
 }
 
 export function filterLibraryGames(
@@ -33,7 +35,9 @@ export function LibrarySidebar({
   activeGameId,
   onClose,
   onOpenImport,
-  onSelectGame
+  onSelectGame,
+  onDeleteGame,
+  deleteDisabled = false
 }: LibrarySidebarProps) {
   const [filterQuery, setFilterQuery] = useState('');
 
@@ -46,14 +50,12 @@ export function LibrarySidebar({
       data-testid="library-sidebar"
       className="flex w-72 shrink-0 flex-col border-r border-cyan-400/20 bg-[#080d19]/95 p-3 backdrop-blur-md"
     >
-      <div className="mb-3 flex items-center justify-between gap-2 border-b border-cyan-400/15 pb-2">
-        <div className="flex items-center gap-2">
+      <div className="relative mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-cyan-400/15 pb-2">
+        <span className="col-start-2 inline-flex items-center gap-2 text-xs font-bold tracking-wider text-cyan-200 uppercase">
           <Library className="h-4 w-4 text-cyan-300" />
-          <span className="text-xs font-bold tracking-wider text-cyan-200 uppercase">
-            Library ({games.length})
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
+          Library ({games.length})
+        </span>
+        <div className="col-start-3 flex items-center justify-self-end gap-1">
           <button
             type="button"
             onClick={onOpenImport}
@@ -94,48 +96,66 @@ export function LibrarySidebar({
           filtered.map((item) => {
             const isActive = activeGameId === item.id;
             return (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                data-testid={`library-game-${item.id}`}
-                onClick={() => onSelectGame(item.id)}
-                className={`w-full rounded-xl border p-2.5 text-left transition ${
+                className={`relative w-full rounded-xl border transition ${
                   isActive
                     ? 'border-cyan-400/60 bg-cyan-500/15 shadow-[0_0_14px_rgba(0,240,255,0.14)]'
                     : 'border-white/10 bg-[#0b1222]/80 hover:border-cyan-400/35'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 text-[10px]">
-                  <span className="rounded border border-white/10 bg-[#060911] px-1.5 py-0.5 font-mono uppercase text-cyan-300/80">
-                    {item.source}
-                  </span>
-                  <span className="font-mono text-zinc-400">
-                    {item.result} {item.playedAt ? `• ${item.playedAt}` : ''}
-                  </span>
-                </div>
-
-                <div className="mt-1.5 truncate text-xs font-semibold text-zinc-100">
-                  {item.white} <span className="text-zinc-500">vs</span> {item.black}
-                </div>
-
-                <div className="mt-0.5 truncate text-[11px] text-zinc-400">
-                  {item.eco ? `${item.eco} • ` : ''}
-                  {item.opening || 'Unclassified Opening'}
-                </div>
-
-                {item.whiteAcc !== null && item.blackAcc !== null && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span className="rounded border border-cyan-400/30 bg-[#060911] px-1.5 py-0.5 font-mono text-cyan-200">
-                      W {item.whiteAcc.toFixed(1)}%
-                      {item.whiteEloEstimate !== null ? ` (~${item.whiteEloEstimate})` : ''}
+                <button
+                  type="button"
+                  data-testid={`library-game-${item.id}`}
+                  onClick={() => onSelectGame(item.id)}
+                  className="w-full rounded-xl p-2.5 pb-10 text-left"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="rounded border border-white/10 bg-[#060911] px-1.5 py-0.5 font-mono uppercase text-cyan-300/80">
+                      {item.source}
                     </span>
-                    <span className="rounded border border-sky-400/30 bg-[#060911] px-1.5 py-0.5 font-mono text-sky-200">
-                      B {item.blackAcc.toFixed(1)}%
-                      {item.blackEloEstimate !== null ? ` (~${item.blackEloEstimate})` : ''}
+                    <span className="font-mono text-zinc-400">
+                      {item.result} {item.playedAt ? `• ${item.playedAt}` : ''}
                     </span>
                   </div>
-                )}
-              </button>
+
+                  <div className="mt-1.5 truncate text-xs font-semibold text-zinc-100">
+                    {item.white} <span className="text-zinc-500">vs</span> {item.black}
+                  </div>
+
+                  <div className="mt-0.5 truncate text-[11px] text-zinc-400">
+                    {item.eco ? `${item.eco} • ` : ''}
+                    {item.opening || 'Unclassified Opening'}
+                  </div>
+
+                  {item.whiteAcc !== null && item.blackAcc !== null && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span className="rounded border border-cyan-400/30 bg-[#060911] px-1.5 py-0.5 font-mono text-cyan-200">
+                        W {item.whiteAcc.toFixed(1)}%
+                        {item.whiteEloEstimate !== null ? ` (${item.whiteEloEstimate})` : ''}
+                      </span>
+                      <span className="rounded border border-sky-400/30 bg-[#060911] px-1.5 py-0.5 font-mono text-sky-200">
+                        B {item.blackAcc.toFixed(1)}%
+                        {item.blackEloEstimate !== null ? ` (${item.blackEloEstimate})` : ''}
+                      </span>
+                    </div>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  data-testid={`delete-library-game-${item.id}`}
+                  aria-label={`Delete ${item.white} vs ${item.black}`}
+                  title="Delete game"
+                  disabled={deleteDisabled}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onDeleteGame(item.id);
+                  }}
+                  className="absolute right-2 bottom-2 inline-flex h-6 w-6 items-center justify-center rounded-md border border-rose-400/35 bg-[#060911] text-rose-300 transition hover:border-rose-300 hover:bg-rose-500/15 hover:text-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+              </div>
             );
           })
         )}

@@ -42,12 +42,11 @@ export function RetryDrillPanel({
         data-testid="retry-drill-panel"
         className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
       >
-        <div className="mb-2 flex items-center justify-between text-xs">
-          <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider text-cyan-300 uppercase">
+        <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/15 pb-1.5 text-xs">
+          <span className="col-start-2 inline-flex items-center gap-1.5 font-semibold tracking-wider text-cyan-300 uppercase">
             <Target className="h-3.5 w-3.5" />
             Retry Mistakes
           </span>
-          <span className="text-[11px] text-zinc-400">Accepts moves with Δ ≤ 2.5%</span>
         </div>
 
         <div className="grid grid-cols-2 gap-2 text-xs">
@@ -81,12 +80,12 @@ export function RetryDrillPanel({
       data-testid="retry-drill-active"
       className="rounded-2xl border border-amber-400/40 bg-[#0b1222]/90 p-3 shadow-[0_0_24px_rgba(245,158,11,0.14)] backdrop-blur-md"
     >
-      <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5 text-xs">
-        <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider text-amber-300 uppercase">
+      <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center border-b border-white/10 pb-1.5 text-xs">
+        <span className="col-start-2 inline-flex items-center gap-1.5 font-semibold tracking-wider text-amber-300 uppercase">
           <Target className="h-3.5 w-3.5" />
           Retry Drill ({drill.playerColor === 'w' ? 'White' : 'Black'})
         </span>
-        <div className="flex items-center gap-2">
+        <div className="col-start-3 flex items-center justify-self-end gap-2">
           <span className="font-mono text-[11px] text-zinc-300">
             {drill.completed ? drill.targets.length : drill.index + 1} / {drill.targets.length}
           </span>

@@ -52,15 +52,13 @@ export function TopLinesPanel({
     <section
       data-testid="top-lines-panel"
       data-ply={ply}
+      data-request-id={requestId}
       className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
       onMouseLeave={() => onHoverPreview(null)}
     >
-      <div className="mb-2 flex items-center justify-between border-b border-cyan-400/15 pb-1.5 text-xs">
-        <span className="font-semibold tracking-wider text-cyan-300 uppercase">
+      <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/15 pb-1.5 text-xs">
+        <span className="col-start-2 text-center font-semibold tracking-wider text-cyan-300 uppercase">
           Live Top 5 Engine Lines
-        </span>
-        <span className="font-mono text-[11px] text-zinc-400">
-          Ply {ply} • Req #{requestId}
         </span>
       </div>
 

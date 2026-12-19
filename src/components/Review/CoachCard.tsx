@@ -30,23 +30,20 @@ export function CoachCard({
     <section
       data-testid="coach-card"
       data-ply={ply}
+      data-accuracy={accuracy?.toFixed(1) ?? ''}
       data-coach-tag={feedback.tag}
       className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
     >
-      <div className="mb-2 flex items-center justify-between gap-2 border-b border-cyan-400/15 pb-1.5">
-        <div className="flex items-center gap-2">
+      <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-cyan-400/15 pb-1.5">
+        <div className="col-start-2 flex items-center gap-2">
           <Bot className="h-4 w-4 text-cyan-300" />
           <span className="text-xs font-semibold tracking-wider text-cyan-300 uppercase">
             Tactical Coach
           </span>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="col-start-3 flex items-center justify-self-end gap-2 text-xs">
           {classification && <MoveBadge classification={classification} size="inline" />}
-          {accuracy !== null && (
-            <span className="font-mono text-[11px] text-zinc-300">{accuracy.toFixed(1)}% acc</span>
-          )}
-          <span className="font-mono text-[11px] text-zinc-500">Ply {ply}</span>
         </div>
       </div>
 

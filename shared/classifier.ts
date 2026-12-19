@@ -20,7 +20,7 @@ import {
   scoreToWhiteWinProb
 } from './winProb';
 
-export const CLASSIFIER_VERSION = 3;
+export const CLASSIFIER_VERSION = 4;
 
 export interface ClassifyMoveInput {
   ply: number; // 1-based move ply
@@ -94,30 +94,73 @@ function isRetreatMove(moveUci: string, moverColor: 'w' | 'b'): boolean {
   return moverColor === 'w' ? toRank < fromRank : toRank > fromRank;
 }
 
-function createsFork(fenAfter: string, moveUci: string, moverColor: 'w' | 'b'): boolean {
-  const chess = new Chess(fenAfter);
-  const to = moveUci.slice(2, 4);
-  let attackedCount = 0;
-
+function attackedValuableSquares(fen: string, attackerColor: 'w' | 'b'): Set<string> {
+  const chess = new Chess(fen);
+  const board = chess.board();
+  const attacked = new Set<string>();
   for (let rowIndex = 0; rowIndex < 8; rowIndex++) {
     for (let columnIndex = 0; columnIndex < 8; columnIndex++) {
-      const piece = chess.board()[rowIndex]?.[columnIndex];
+      const piece = board[rowIndex]?.[columnIndex];
       if (
         piece &&
-        piece.color !== moverColor &&
+        piece.color !== attackerColor &&
         piece.type !== 'k' &&
         piece.type !== 'p' &&
         chess.isAttacked(
           `${String.fromCharCode(97 + columnIndex)}${8 - rowIndex}` as Square,
-          moverColor
+          attackerColor
         )
       ) {
-        attackedCount++;
+        attacked.add(`${String.fromCharCode(97 + columnIndex)}${8 - rowIndex}`);
       }
     }
   }
 
-  return attackedCount >= 2 && chess.isAttacked(to as Square, moverColor);
+  return attacked;
+}
+
+function createsFork(fenBefore: string, fenAfter: string, moverColor: 'w' | 'b'): boolean {
+  const chessAfter = new Chess(fenAfter);
+  const priorAttacks = attackedValuableSquares(fenBefore, moverColor);
+  const newAttacks = [...attackedValuableSquares(fenAfter, moverColor)].filter(
+    (square) => !priorAttacks.has(square)
+  );
+  return newAttacks.length >= 2 || (chessAfter.isCheck() && newAttacks.length >= 1);
+}
+
+type TacticalThreat = 'sacrifice' | 'fork' | 'mate';
+
+function getTacticalThreats(
+  fenBefore: string,
+  fenAfter: string,
+  moveUci: string,
+  moverColor: 'w' | 'b',
+  hasForcedMate: boolean
+): Set<TacticalThreat> {
+  const threats = new Set<TacticalThreat>();
+  if (computeSacrificeMargin(fenBefore, fenAfter, moveUci) >= 2) {
+    threats.add('sacrifice');
+  }
+  if (createsFork(fenBefore, fenAfter, moverColor)) {
+    threats.add('fork');
+  }
+  if (hasForcedMate) {
+    threats.add('mate');
+  }
+  return threats;
+}
+
+function getFenAfterMove(fen: string, moveUci: string): string | null {
+  const chess = new Chess(fen);
+  const from = moveUci.slice(0, 2);
+  const to = moveUci.slice(2, 4);
+  const promotion = moveUci.length === 5 ? moveUci[4] : undefined;
+  try {
+    chess.move(promotion ? { from, to, promotion } : { from, to });
+    return chess.fen();
+  } catch {
+    return null;
+  }
 }
 
 export function classifyMove(input: ClassifyMoveInput): ClassifiedMoveResult {
@@ -164,18 +207,32 @@ export function classifyMove(input: ClassifyMoveInput): ClassifiedMoveResult {
   const pvGap = Math.max(0, beforeEp - altEp);
 
   const chessBefore = new Chess(fenBefore);
-  const chessAfter = new Chess(fenAfter);
   const isCapture = chessBefore
     .moves({ verbose: true })
     .some((move) => `${move.from}${move.to}${move.promotion ?? ''}` === moveUci && move.isCapture());
   const isRecapture = isMoveRecapture(fenBefore, moveUci, prevMoveUci, prevMoveWasCapture);
   const isRetreat = isRetreatMove(moveUci, moverColor);
   const isSacrifice = computeSacrificeMargin(fenBefore, fenAfter, moveUci) >= 2;
-  const createsThreat =
-    isSacrifice ||
-    chessAfter.isCheck() ||
-    isForcedMateFor(afterScore, afterTerminal, moverColor) ||
-    createsFork(fenAfter, moveUci, moverColor);
+  const tacticalThreats = getTacticalThreats(
+    fenBefore,
+    fenAfter,
+    moveUci,
+    moverColor,
+    isForcedMateFor(afterScore, afterTerminal, moverColor)
+  );
+  const createsThreat = tacticalThreats.size > 0;
+  const bestMoveFen =
+    bestMoveUci && bestMoveUci !== moveUci ? getFenAfterMove(fenBefore, bestMoveUci) : null;
+  const bestMoveThreats = bestMoveFen && bestMoveUci
+    ? getTacticalThreats(
+        fenBefore,
+        bestMoveFen,
+        bestMoveUci,
+        moverColor,
+        isForcedMateFor(beforeScore, beforeTerminal, moverColor)
+      )
+    : new Set<TacticalThreat>();
+  const hasDistinctThreat = [...tacticalThreats].some((threat) => !bestMoveThreats.has(threat));
 
   const accuracy = computeMoveAccuracy(epLoss * 100);
   const makeResult = (
@@ -232,23 +289,28 @@ export function classifyMove(input: ClassifyMoveInput): ClassifiedMoveResult {
     return makeResult('great', gameChanging ? 'Decisive position change' : 'Only good move');
   }
 
+  const prevMateIn = mateInMovesFor(beforeScore, moverColor);
+  const stillHasMateAfter = isForcedMateFor(afterScore, afterTerminal, moverColor);
+  const missedWinningChance =
+    oppLastDelta !== null &&
+    oppLastDelta > 11 &&
+    delta >= 10 &&
+    yourWinProbBeforeOppError !== null &&
+    after >= yourWinProbBeforeOppError - 5;
+  if ((prevMateIn !== null && prevMateIn <= 5 && !stillHasMateAfter) || missedWinningChance) {
+    return makeResult('miss', 'Missed a winning chance');
+  }
+
   if (
     epLoss > 0.02 &&
     epLoss <= 0.10 &&
     !playedPv1 &&
-    createsThreat &&
+    bestMoveUci !== null &&
+    hasDistinctThreat &&
     !isRecapture &&
     !isRetreat
   ) {
     return makeResult('tricky', 'Creates a difficult tactical threat');
-  }
-
-  const prevMateIn = mateInMovesFor(beforeScore, moverColor);
-  const stillHasMateAfter = isForcedMateFor(afterScore, afterTerminal, moverColor);
-  if ((prevMateIn !== null && prevMateIn <= 5 && !stillHasMateAfter) ||
-      (oppLastDelta !== null && oppLastDelta > 11 &&
-       yourWinProbBeforeOppError !== null && beforeEp >= 0.65 && afterEp < 0.65)) {
-    return makeResult('miss', 'Missed a winning chance');
   }
 
   if (playedPv1 || epLoss === 0) return makeResult('best', 'Matches engine PV1');

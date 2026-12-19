@@ -405,6 +405,12 @@ export class AppDatabase {
   }
 
   getReviewById(reviewId: number): SavedReviewRecord | null {
+    const saved = this.loadReviewRecord(reviewId);
+    if (!saved) return null;
+    return saved.classifierVersion === CLASSIFIER_VERSION ? saved : this.regradeReview(reviewId);
+  }
+
+  private loadReviewRecord(reviewId: number): SavedReviewRecord | null {
     const reviewRow = this.db
       .prepare('SELECT * FROM reviews WHERE id = ?')
       .get(reviewId) as ReviewDbRow | undefined;
@@ -464,7 +470,7 @@ export class AppDatabase {
   }
 
   regradeReview(reviewId: number): SavedReviewRecord | null {
-    const existing = this.getReviewById(reviewId);
+    const existing = this.loadReviewRecord(reviewId);
     if (!existing) return null;
 
     const { gradedPositions, summary } = gradeGamePositions(existing.positions);
@@ -484,7 +490,7 @@ export class AppDatabase {
       }
     })();
 
-    return this.getReviewById(reviewId);
+    return this.loadReviewRecord(reviewId);
   }
 
   importGames(items: readonly UpsertGameInput[]): {
@@ -597,6 +603,13 @@ export class AppDatabase {
       },
       latestReview: latestRow ? this.getReviewById(latestRow.id) : null
     };
+  }
+
+  deleteGame(gameId: number): boolean {
+    return this.db.transaction(() => {
+      const result = this.db.prepare('DELETE FROM games WHERE id = ?').run(gameId);
+      return result.changes === 1;
+    })();
   }
 
   close(): void {

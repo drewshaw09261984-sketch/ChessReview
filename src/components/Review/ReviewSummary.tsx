@@ -1,29 +1,21 @@
-import { useState } from 'react';
-import { Award, BookOpen, FileText, History, Loader2, Play, X } from 'lucide-react';
+import { Award, BookOpen, Loader2, Play, X } from 'lucide-react';
 import {
   MOVE_CLASS_META,
-  REVIEW_PRESET_NODES,
   type MoveClass,
-  type ReviewPreset,
   type ReviewProgressEvent,
-  type SavedReviewListItem,
   type SavedReviewRecord
 } from '../../../shared/types';
 import { MoveBadge } from '../Board/MoveBadge';
 
 interface ReviewSummaryProps {
   liveOpening: { eco: string; name: string };
-  preset: ReviewPreset;
-  onChangePreset: (preset: ReviewPreset) => void;
   reviewProgress: ReviewProgressEvent | null;
   reviewError: string | null;
   activeReview: SavedReviewRecord | null;
-  savedReviews: SavedReviewListItem[];
+  gamePlayers: { white: string; black: string } | null;
   hasBoardMoves: boolean;
   onReviewBoardMoves: () => void;
-  onReviewPgn: (pgn: string) => void;
   onCancelReview: () => void;
-  onSelectSavedReview: (reviewId: number) => void;
 }
 
 const ORDERED_CLASSES: MoveClass[] = [
@@ -101,25 +93,19 @@ function BeveledAccuracyGauge({ accuracy, isWhite }: { accuracy: number; isWhite
 
 export function ReviewSummary({
   liveOpening,
-  preset,
-  onChangePreset,
   reviewProgress,
   reviewError,
   activeReview,
-  savedReviews,
+  gamePlayers,
   hasBoardMoves,
   onReviewBoardMoves,
-  onReviewPgn,
-  onCancelReview,
-  onSelectSavedReview
+  onCancelReview
 }: ReviewSummaryProps) {
-  const [showPgnBox, setShowPgnBox] = useState(false);
-  const [pgnDraft, setPgnDraft] = useState(SAMPLE_OPERA_PGN);
-
   const isRunning = reviewProgress?.status === 'running';
   const summary = activeReview?.summary ?? null;
-  const bannerEco = summary?.eco || liveOpening.eco;
   const bannerName = summary?.opening || liveOpening.name;
+  const players = activeReview?.game ?? gamePlayers;
+  const playerNames = players ? `${players.white} vs ${players.black}` : null;
 
   return (
     <section
@@ -129,132 +115,46 @@ export function ReviewSummary({
       {/* Opening Banner */}
       <div
         data-testid="opening-banner"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/20 bg-[#060911]/85 px-3 py-2"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-cyan-400/20 bg-[#060911]/85 px-4 py-3"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <BookOpen className="h-4 w-4 shrink-0 text-amber-300" />
-          {bannerEco && (
-            <span className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-200">
-              {bannerEco}
+        <div className="flex min-w-0 flex-col gap-1">
+          {playerNames && (
+            <span
+              data-testid="review-player-names"
+              className="truncate text-xs font-semibold text-zinc-100"
+              title={playerNames}
+            >
+              {playerNames}
             </span>
           )}
-          <span className="truncate text-xs font-semibold text-zinc-100" title={bannerName}>
-            {bannerName}
-          </span>
+          <div className="flex min-w-0 items-center gap-2">
+            <BookOpen className="h-5 w-5 shrink-0 text-amber-300" />
+            <span className="truncate text-base font-semibold text-zinc-100" title={bannerName}>
+              {bannerName}
+            </span>
+          </div>
         </div>
-
-        {activeReview && (
-          <span className="font-mono text-[10px] text-cyan-300/80">
-            {(activeReview.nodes / 1000).toFixed(0)}k nodes • v{activeReview.classifierVersion}
-          </span>
+        {isRunning ? (
+          <button
+            type="button"
+            onClick={onCancelReview}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-950/60 px-2.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60"
+          >
+            <X className="h-3.5 w-3.5" />
+            Cancel
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!hasBoardMoves}
+            onClick={onReviewBoardMoves}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-40"
+          >
+            <Play className="h-3.5 w-3.5" />
+            Review Board
+          </button>
         )}
       </div>
-
-      {/* Review Presets & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#060911]/80 p-0.5 text-[11px]">
-          {(['fast', 'standard', 'deep'] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              disabled={isRunning}
-              onClick={() => onChangePreset(p)}
-              className={`rounded-md px-2 py-1 font-medium capitalize transition ${
-                preset === p
-                  ? 'bg-cyan-400/20 text-cyan-100 ring-1 ring-cyan-400/50'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {p} ({REVIEW_PRESET_NODES[p] >= 1_000_000 ? `${REVIEW_PRESET_NODES[p] / 1_000_000}M` : `${REVIEW_PRESET_NODES[p] / 1000}k`})
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isRunning ? (
-            <button
-              type="button"
-              onClick={onCancelReview}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-950/60 px-2.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60"
-            >
-              <X className="h-3.5 w-3.5" />
-              Cancel
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={!hasBoardMoves}
-                onClick={onReviewBoardMoves}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-40"
-              >
-                <Play className="h-3.5 w-3.5" />
-                Review Board
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPgnBox((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-[#060911]/85 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-300"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                Load PGN
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* PGN Paste / Sample Drawer */}
-      {showPgnBox && !isRunning && (
-        <div className="space-y-2 rounded-xl border border-cyan-400/20 bg-[#060911]/85 p-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="font-medium text-cyan-300">Paste PGN or choose sample:</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPgnDraft(SAMPLE_OPERA_PGN)}
-                className="rounded border border-white/10 bg-[#0b1222] px-2 py-0.5 text-zinc-300 hover:border-cyan-400/40"
-              >
-                Opera Game (17 moves)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPgnDraft(SAMPLE_FOOLS_MATE_PGN)}
-                className="rounded border border-white/10 bg-[#0b1222] px-2 py-0.5 text-zinc-300 hover:border-cyan-400/40"
-              >
-                Fool&apos;s Mate (2 moves)
-              </button>
-            </div>
-          </div>
-          <textarea
-            value={pgnDraft}
-            onChange={(e) => setPgnDraft(e.target.value)}
-            rows={4}
-            className="w-full rounded-lg border border-cyan-400/20 bg-[#0b1222] p-2 font-mono text-[11px] text-zinc-200 focus:border-cyan-400 focus:outline-none"
-            placeholder="Paste PGN here..."
-          />
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowPgnBox(false)}
-              className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-200"
-            >
-              Close
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowPgnBox(false);
-                onReviewPgn(pgnDraft);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
-            >
-              <Play className="h-3 w-3" />
-              Run Review
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Progress Bar */}
       {isRunning && reviewProgress && (
@@ -278,31 +178,6 @@ export function ReviewSummary({
       {reviewError && (
         <div className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
           {reviewError}
-        </div>
-      )}
-
-      {/* Saved Reviews Switcher */}
-      {savedReviews.length > 0 && (
-        <div className="flex items-center gap-2 text-xs">
-          <History className="h-3.5 w-3.5 shrink-0 text-cyan-300/75" />
-          <select
-            aria-label="Saved reviews"
-            value={activeReview?.id ?? ''}
-            onChange={(e) => {
-              const id = Number.parseInt(e.target.value, 10);
-              if (!Number.isNaN(id)) onSelectSavedReview(id);
-            }}
-            className="min-w-0 flex-1 rounded-lg border border-cyan-400/20 bg-[#060911]/85 px-2.5 py-1 text-xs text-zinc-200 focus:border-cyan-400 focus:outline-none"
-          >
-            <option value="" disabled>
-              Select saved review ({savedReviews.length})…
-            </option>
-            {savedReviews.map((item) => (
-              <option key={item.id} value={item.id}>
-                #{item.id} • {item.white} vs {item.black} ({item.whiteAcc.toFixed(1)}% / {item.blackAcc.toFixed(1)}%) — {item.eco || 'Game'}
-              </option>
-            ))}
-          </select>
         </div>
       )}
 
@@ -337,8 +212,8 @@ export function ReviewSummary({
                       <Award className="h-3 w-3 text-amber-300" />
                       Elo Estimate
                     </span>
-                    <span className="font-mono font-semibold text-amber-200">
-                      ~{entry.side.eloEstimate}
+                    <span className="font-mono text-lg font-bold text-amber-200">
+                      {entry.side.eloEstimate}
                     </span>
                   </div>
                 )}

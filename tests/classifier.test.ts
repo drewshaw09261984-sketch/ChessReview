@@ -329,7 +329,50 @@ describe('move classifier & Phase 3 gate rules', () => {
     expect(retreat.classification).not.toBe('tricky');
   });
 
-  it('grades a non-PV1 tactical check as tricky', () => {
+  it('keeps exact zero-loss moves Best and near-best moves Excellent', () => {
+    const fenBefore = '7k/8/8/8/8/8/8/6K1 w - - 0 1';
+    const chess = new Chess(fenBefore);
+    chess.move('Kf1');
+    const base = {
+      ply: 1,
+      moverColor: 'w' as const,
+      fenBefore,
+      fenAfter: chess.fen(),
+      moveUci: 'g1f1',
+      prevMoveUci: null,
+      prevMoveWasCapture: false,
+      beforeScore: { cp: 100 } as const,
+      bestMoveUci: 'g1h1',
+      secondScore: { cp: 90 } as const,
+      oppLastDelta: null,
+      yourWinProbBeforeOppError: null
+    };
+
+    expect(classifyMove({ ...base, afterScore: { cp: 100 } }).classification).toBe('best');
+    expect(classifyMove({ ...base, afterScore: { cp: 99 } }).classification).toBe('excellent');
+  });
+
+  it('grades a non-PV1 fork as tricky but not a checking move alone', () => {
+    const forkFen = '4k3/3q4/8/8/4N3/8/8/K7 w - - 0 1';
+    const forkChess = new Chess(forkFen);
+    forkChess.move('Nf6+');
+    const fork = classifyMove({
+      ply: 1,
+      moverColor: 'w',
+      fenBefore: forkFen,
+      fenAfter: forkChess.fen(),
+      moveUci: 'e4f6',
+      prevMoveUci: null,
+      prevMoveWasCapture: false,
+      beforeScore: { cp: 200 },
+      afterScore: { cp: 150 },
+      bestMoveUci: 'a1b1',
+      secondScore: { cp: 180 },
+      oppLastDelta: null,
+      yourWinProbBeforeOppError: null
+    });
+    expect(fork.classification).toBe('tricky');
+
     const fenBefore = '7k/8/8/8/8/8/5R2/6K1 w - - 0 1';
     const chess = new Chess(fenBefore);
     chess.move({ from: 'f2', to: 'f8' });
@@ -352,6 +395,40 @@ describe('move classifier & Phase 3 gate rules', () => {
 
     expect(result.delta).toBeGreaterThanOrEqual(2.5);
     expect(result.delta).toBeLessThanOrEqual(11);
-    expect(result.classification).toBe('tricky');
+    expect(result.classification).not.toBe('tricky');
+  });
+
+  it('requires a 10-point swing and a retained pre-error chance for an unpunished miss', () => {
+    const fenBefore = '7k/8/8/8/8/8/8/6K1 w - - 0 1';
+    const chess = new Chess(fenBefore);
+    chess.move('Kf1');
+    const base = {
+      ply: 1,
+      moverColor: 'w' as const,
+      fenBefore,
+      fenAfter: chess.fen(),
+      moveUci: 'g1f1',
+      prevMoveUci: null,
+      prevMoveWasCapture: false,
+      bestMoveUci: 'g1h1',
+      secondScore: { cp: 600 } as const,
+      oppLastDelta: 12,
+      yourWinProbBeforeOppError: 80
+    };
+
+    expect(
+      classifyMove({
+        ...base,
+        beforeScore: { cp: 700 },
+        afterScore: { cp: 350 }
+      }).classification
+    ).toBe('miss');
+    expect(
+      classifyMove({
+        ...base,
+        beforeScore: { cp: 600 },
+        afterScore: { cp: 500 }
+      }).classification
+    ).not.toBe('miss');
   });
 });

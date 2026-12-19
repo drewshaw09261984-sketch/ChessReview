@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { Activity, AlertTriangle, BookOpen, Download, LayoutGrid, Library, Pause, Play, Sliders } from 'lucide-react';
-import { isAnalysisCurrent } from '../shared/boardSync';
+import { cycleAlternativeLine, isAnalysisCurrent, type AlternativeLineSelection } from '../shared/boardSync';
 import { generateCoachFeedback, type CoachFeedback } from '../shared/coach';
 import { getBoardShortcut } from './keyboardShortcuts';
 import {
@@ -34,11 +34,11 @@ import type {
   AppSettings,
   DbStatus,
   DiagnosticsState,
+  GameRecord,
   ImportResult,
   LibraryGameItem,
   ReviewPreset,
   ReviewProgressEvent,
-  SavedReviewListItem,
   SavedReviewRecord
 } from '../shared/types';
 import { soundEngine } from './audio/soundEngine';
@@ -104,6 +104,8 @@ export function App() {
   const [tree, setTree] = useState<MoveTreeState>(() => createMoveTree(STARTPOS_FEN));
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [showArrows, setShowArrows] = useState(true);
+  const [selectedAlternativeLine, setSelectedAlternativeLine] =
+    useState<AlternativeLineSelection>(null);
   const [isAutoplaying, setIsAutoplaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [boardRequestId, setBoardRequestId] = useState(0);
@@ -114,7 +116,6 @@ export function App() {
   const [reviewPreset, setReviewPreset] = useState<ReviewPreset>('fast');
   const [reviewProgress, setReviewProgress] = useState<ReviewProgressEvent | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
-  const [savedReviews, setSavedReviews] = useState<SavedReviewListItem[]>([]);
   const [activeReview, setActiveReview] = useState<SavedReviewRecord | null>(null);
 
   const [libraryOpen, setLibraryOpen] = useState(true);
@@ -123,6 +124,7 @@ export function App() {
   const [aboutModalOpen, setAboutModalOpen] = useState(false);
   const [libraryGames, setLibraryGames] = useState<LibraryGameItem[]>([]);
   const [activeGameId, setActiveGameId] = useState<number | null>(null);
+  const [activeGame, setActiveGame] = useState<GameRecord | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>({
     threads: 4,
     hashMb: 128,
@@ -194,6 +196,8 @@ export function App() {
       setActiveDrill(null);
       setActiveReview(review);
       setActiveGameId(review.gameId);
+      setActiveGame(review.game);
+      setSelectedAlternativeLine(null);
       const nextTree = buildMoveTreeFromPositions(review.positions);
       setTree(nextTree);
       triggerBoardAnalysis(nextTree);
@@ -203,12 +207,8 @@ export function App() {
 
   const refreshLibrary = useCallback(async () => {
     try {
-      const [gamesList, reviewsList] = await Promise.all([
-        window.chessReview.listLibraryGames(),
-        window.chessReview.listReviews()
-      ]);
+      const gamesList = await window.chessReview.listLibraryGames();
       setLibraryGames(gamesList);
-      setSavedReviews(reviewsList);
     } catch (err) {
       setAppError(err instanceof Error ? err.message : 'Unable to refresh the local library.');
     }
@@ -303,7 +303,6 @@ export function App() {
     void window.chessReview
       .listReviews()
       .then(async (list) => {
-        setSavedReviews(list);
         if (list[0]) {
           const latest = await window.chessReview.loadReview(list[0].id);
           if (latest) {
@@ -765,6 +764,9 @@ export function App() {
     setActiveDrill(null);
     const fresh = createMoveTree(STARTPOS_FEN);
     setActiveReview(null);
+    setActiveGameId(null);
+    setActiveGame(null);
+    setSelectedAlternativeLine(null);
     setTree(fresh);
     triggerBoardAnalysis(fresh);
   }, [clearPreviews, triggerBoardAnalysis]);
@@ -819,34 +821,18 @@ export function App() {
   );
 
   const handleReviewBoardMoves = useCallback(() => {
-    const pgn = exportMainLineToPgn(tree.root);
+    const pgn = exportMainLineToPgn(
+      tree.root,
+      activeGame
+        ? { white: activeGame.white, black: activeGame.black }
+        : undefined
+    );
     void startReviewWithPgn(pgn);
-  }, [startReviewWithPgn, tree.root]);
-
-  const handleReviewPgn = useCallback(
-    (pgn: string) => {
-      void startReviewWithPgn(pgn);
-    },
-    [startReviewWithPgn]
-  );
+  }, [activeGame, startReviewWithPgn, tree.root]);
 
   const handleCancelReview = useCallback(() => {
     void window.chessReview.cancelReview();
   }, []);
-
-  const handleSelectSavedReview = useCallback(
-    async (reviewId: number) => {
-      try {
-        const loaded = await window.chessReview.loadReview(reviewId);
-        if (loaded) {
-          applySavedReviewToBoard(loaded);
-        }
-      } catch (err) {
-        setAppError(err instanceof Error ? err.message : 'Unable to load this saved review.');
-      }
-    },
-    [applySavedReviewToBoard]
-  );
 
   const handleSelectLibraryGame = useCallback(
     async (gameId: number) => {
@@ -862,7 +848,9 @@ export function App() {
           clearPreviews();
           setActiveDrill(null);
           setActiveReview(null);
+          setSelectedAlternativeLine(null);
           setActiveGameId(loaded.game.id);
+          setActiveGame(loaded.game);
           const nextTree = buildMoveTreeFromPgn(loaded.game.pgn);
           setTree(nextTree);
           triggerBoardAnalysis(nextTree);
@@ -874,6 +862,34 @@ export function App() {
     [applySavedReviewToBoard, clearPreviews, triggerBoardAnalysis]
   );
 
+  const handleDeleteLibraryGame = useCallback(
+    async (gameId: number) => {
+      try {
+        const deleted = await window.chessReview.deleteLibraryGame(gameId);
+        if (!deleted) {
+          setAppError('This game could not be deleted because it is no longer in the library.');
+          return;
+        }
+
+        if (activeGameId === gameId) {
+          clearPreviews();
+          setActiveDrill(null);
+          setActiveReview(null);
+          setActiveGameId(null);
+          setActiveGame(null);
+          setSelectedAlternativeLine(null);
+          const fresh = createMoveTree(STARTPOS_FEN);
+          setTree(fresh);
+          triggerBoardAnalysis(fresh);
+        }
+        await refreshLibrary();
+      } catch (err) {
+        setAppError(err instanceof Error ? err.message : 'Unable to delete this library game.');
+      }
+    },
+    [activeGameId, clearPreviews, refreshLibrary, triggerBoardAnalysis]
+  );
+
   const handleImportComplete = useCallback(
     (result: ImportResult) => {
       void refreshLibrary();
@@ -881,6 +897,8 @@ export function App() {
         clearPreviews();
         setActiveReview(null);
         setActiveGameId(null);
+        setActiveGame(null);
+        setSelectedAlternativeLine(null);
         const nextTree = createMoveTree(result.fen);
         setTree(nextTree);
         triggerBoardAnalysis(nextTree);
@@ -1086,11 +1104,30 @@ export function App() {
           <img
             src={mainLogo}
             alt="Chessin' logo"
-            className="h-12 w-12 shrink-0 object-contain p-1"
+            className="h-20 w-20 shrink-0 object-contain p-2"
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <nav
+          aria-label="Primary navigation"
+          className="flex flex-wrap items-center justify-end gap-2"
+        >
+          <button
+            type="button"
+            title="Open the analysis board"
+            onClick={() => {
+              setActiveTab('board');
+              triggerBoardAnalysis(tree);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              activeTab === 'board'
+                ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            Analysis Board
+          </button>
           <button
             type="button"
             title="Open local game library"
@@ -1103,6 +1140,19 @@ export function App() {
           >
             <Library className="h-3.5 w-3.5" />
             Library
+          </button>
+          <button
+            type="button"
+            title="Open engine diagnostics"
+            onClick={() => setActiveTab('diagnostics')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              activeTab === 'diagnostics'
+                ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Activity className="h-3.5 w-3.5" />
+            Diagnostics
           </button>
           <button
             type="button"
@@ -1124,36 +1174,6 @@ export function App() {
             <Sliders className="h-3.5 w-3.5" />
             Settings
           </button>
-
-          <nav className="flex items-center gap-1.5 rounded-xl border border-cyan-400/20 bg-[#0b1222]/90 p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('board');
-                triggerBoardAnalysis(tree);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === 'board'
-                  ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Analysis Board
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('diagnostics')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === 'diagnostics'
-                  ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <Activity className="h-3.5 w-3.5" />
-              Diagnostics
-            </button>
-          </nav>
           <button
             type="button"
             title="About and open-source licenses"
@@ -1163,7 +1183,7 @@ export function App() {
             <BookOpen className="h-3.5 w-3.5" />
             About
           </button>
-        </div>
+        </nav>
       </header>
 
       {statusBannerMessage && (
@@ -1206,9 +1226,11 @@ export function App() {
             onClose={() => setLibraryOpen(false)}
             onOpenImport={() => setImportModalOpen(true)}
             onSelectGame={(id) => void handleSelectLibraryGame(id)}
+            onDeleteGame={(id) => void handleDeleteLibraryGame(id)}
+            deleteDisabled={reviewProgress?.status === 'running'}
           />
-          <main className="hud-enter mx-auto grid w-full max-w-7xl flex-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.95fr)]">
-          <div className="flex flex-col gap-3">
+          <main className="hud-enter grid min-h-0 min-w-0 w-full flex-1 items-start gap-4 overflow-y-auto p-4 xl:grid-cols-[max-content_minmax(420px,1fr)]">
+          <div className="flex min-w-0 flex-col gap-3">
             <ChessBoardPanel
               fen={drillOverlay ? drillOverlay.fen : currentNode.fen}
               historyUci={historyUci}
@@ -1221,6 +1243,7 @@ export function App() {
               expectedRequestId={boardRequestId}
               orientation={orientation}
               showArrows={showArrows}
+              selectedLine={selectedAlternativeLine}
               isAutoplaying={isAutoplaying}
               muted={muted}
               canGoBack={currentNode.parentId !== null}
@@ -1229,6 +1252,7 @@ export function App() {
               onFlip={handleFlip}
               onToggleAutoplay={handleToggleAutoplay}
               onToggleArrows={() => setShowArrows((s) => !s)}
+              onCycleAlternativeLine={() => setSelectedAlternativeLine(cycleAlternativeLine)}
               onToggleMute={handleToggleMute}
               onGoStart={handleGoStart}
               onGoBack={handleGoBack}
@@ -1264,20 +1288,16 @@ export function App() {
             />
           </div>
 
-          <div className="flex min-h-[420px] flex-col gap-3">
+          <div className="flex min-h-[420px] min-w-0 flex-col gap-3">
             <ReviewSummary
               liveOpening={liveOpening}
-              preset={reviewPreset}
-              onChangePreset={setReviewPreset}
               reviewProgress={reviewProgress}
               reviewError={reviewError}
               activeReview={activeReview}
-              savedReviews={savedReviews}
+              gamePlayers={activeGame}
               hasBoardMoves={tree.root.children.length > 0}
               onReviewBoardMoves={handleReviewBoardMoves}
-              onReviewPgn={handleReviewPgn}
               onCancelReview={handleCancelReview}
-              onSelectSavedReview={handleSelectSavedReview}
             />
 
             <TopLinesPanel

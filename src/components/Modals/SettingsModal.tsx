@@ -35,8 +35,8 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg rounded-2xl border border-cyan-400/35 bg-[#0b1222]/95 p-5 shadow-[0_0_40px_rgba(0,240,255,0.18)]"
       >
-        <div className="mb-4 flex items-center justify-between border-b border-cyan-400/20 pb-3">
-          <div className="flex items-center gap-2">
+        <div className="mb-4 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/20 pb-3">
+          <div className="col-start-2 flex items-center gap-2">
             <Sliders className="h-4 w-4 text-cyan-300" />
             <h2 className="text-sm font-bold tracking-wider text-cyan-200 uppercase">
               Engine &amp; Board Settings
@@ -46,7 +46,7 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
             type="button"
             aria-label="Close settings"
             onClick={onClose}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-400 hover:border-cyan-400/40 hover:text-zinc-100"
+            className="col-start-3 justify-self-end rounded-lg border border-white/10 bg-[#060911]/80 p-1.5 text-zinc-400 hover:border-cyan-400/40 hover:text-zinc-100"
           >
             <X className="h-4 w-4" />
           </button>

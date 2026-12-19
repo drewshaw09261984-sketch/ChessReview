@@ -35,6 +35,7 @@ export const IPC_CHANNELS = {
   IMPORT_LICHESS: 'import:lichess',
   LIBRARY_LIST_GAMES: 'library:listGames',
   LIBRARY_LOAD_GAME: 'library:loadGame',
+  LIBRARY_DELETE_GAME: 'library:deleteGame',
   SETTINGS_GET: 'settings:get',
   SETTINGS_UPDATE: 'settings:update',
   DRILL_EVALUATE_MOVE: 'drill:evaluateMove'
@@ -108,6 +109,7 @@ export interface ChessReviewApi {
   loadLibraryGame: (
     gameId: number
   ) => Promise<{ game: GameRecord; latestReview: SavedReviewRecord | null } | null>;
+  deleteLibraryGame: (gameId: number) => Promise<boolean>;
   getSettings: () => Promise<AppSettings>;
   updateSettings: (next: Partial<AppSettings>) => Promise<AppSettings>;
   evaluateDrillMove: (request: DrillEvaluateRequest) => Promise<DrillEvaluateResponse>;

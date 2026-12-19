@@ -5,7 +5,8 @@ import {
   computeBoardArrows,
   computeDestinationBadge,
   computeEvalBarState,
-  computeLastMoveSquares
+  computeLastMoveSquares,
+  cycleAlternativeLine
 } from '../shared/boardSync';
 import { MOVE_CLASS_META, type AnalysisSnapshot, type MoveClass, type MoveNode } from '../shared/types';
 import { soundEngine } from '../src/audio/soundEngine';
@@ -45,7 +46,7 @@ function makeSnapshot(overrides: Partial<AnalysisSnapshot> = {}): AnalysisSnapsh
 }
 
 describe('boardSync: arrows, eval bar, destination badge, and audio safety', () => {
-  it('computes green best, blue played, and amber/red 2-5 arrows when synced', () => {
+  it('draws best and played arrows by default and cycles alternative lines individually', () => {
     const playedChild = makeNode({ id: 'm2', parentId: 'm1', uci: 'g8f6', san: 'Nf6' });
     const current = makeNode({ children: [playedChild] });
     const analysis = makeSnapshot();
@@ -70,8 +71,25 @@ describe('boardSync: arrows, eval bar, destination badge, and audio safety', () 
       color: PLAYED_ARROW_COLOR,
       role: 'played'
     });
-    expect(arrows.filter((a) => a.role.startsWith('alt'))).toHaveLength(4);
+    expect(arrows.filter((a) => a.role.startsWith('alt'))).toHaveLength(0);
     expect(arrows.at(-1)?.role).toBe('best');
+
+    const selected = computeBoardArrows({
+      currentNode: current,
+      analysis,
+      expectedRequestId: 10,
+      expectedMoves: ['e2e4'],
+      showArrows: true,
+      selectedLine: 3
+    });
+    expect(selected.find((a) => a.role === 'alt3')).toEqual({
+      startSquare: 'e7',
+      endSquare: 'e6',
+      color: expect.any(String),
+      role: 'alt3'
+    });
+    expect([null, cycleAlternativeLine(null), cycleAlternativeLine(2), cycleAlternativeLine(3),
+      cycleAlternativeLine(4), cycleAlternativeLine(5)]).toEqual([null, 2, 3, 4, 5, null]);
   });
 
   it('drops stale engine arrows and eval bar when requestId or move history mismatches', () => {

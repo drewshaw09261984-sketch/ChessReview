@@ -75,13 +75,14 @@ export function DiagnosticsPanel({
   const db = diagnostics.db;
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-5">
+    <div className="flex w-full flex-1 flex-col gap-4 p-5">
       {/* Engine & Discovery Card */}
       <section className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-4 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+          <div className="col-start-2 text-center">
+            <div className="flex items-center justify-center gap-2.5">
             <Activity className="h-5 w-5 text-cyan-400" />
-            <div>
+            <div className="text-left">
               <h1 className="text-base font-semibold text-zinc-100">
                 Phase 1 Diagnostics — Engine, IPC &amp; SQLite
               </h1>
@@ -90,8 +91,9 @@ export function DiagnosticsPanel({
               </p>
             </div>
           </div>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="col-start-3 flex flex-wrap items-center justify-self-end gap-2">
             <button
               type="button"
               onClick={() => void onSelectBinary()}
@@ -289,9 +291,11 @@ export function DiagnosticsPanel({
       {/* Main Grid: Top 5 Lines + SQLite DB */}
       <div className="grid flex-1 gap-4 lg:grid-cols-3">
         <section className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-4 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md lg:col-span-2">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-zinc-100">Live Top 5 Lines (White POV)</h2>
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <div className="mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <h2 className="col-start-2 text-center text-sm font-semibold text-zinc-100">
+              Live Top 5 Lines (White POV)
+            </h2>
+            <div className="col-start-3 flex items-center justify-self-end gap-2 text-xs text-zinc-400">
               <span>Req #{analysis?.requestId ?? 0}</span>
               <span className="text-zinc-600">|</span>
               <span>Turn: {analysis?.sideToMove === 'b' ? 'Black' : 'White'}</span>
@@ -355,15 +359,15 @@ export function DiagnosticsPanel({
         </section>
 
         <section className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-4 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
+          <div className="mb-3 grid grid-cols-[1fr_auto_1fr] items-center">
+            <h2 className="col-start-2 inline-flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <Database className="h-4 w-4 text-cyan-400" />
-              <h2 className="text-sm font-semibold text-zinc-100">SQLite Test DB</h2>
-            </div>
+              SQLite Test DB
+            </h2>
             <button
               type="button"
               onClick={() => void onRunDbCheck()}
-              className="rounded-md border border-cyan-400/25 bg-[#060911]/85 px-2.5 py-1 text-xs text-zinc-200 hover:border-cyan-300"
+              className="col-start-3 justify-self-end rounded-md border border-cyan-400/25 bg-[#060911]/85 px-2.5 py-1 text-xs text-zinc-200 hover:border-cyan-300"
             >
               Re-check DB
             </button>

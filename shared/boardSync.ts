@@ -31,6 +31,17 @@ const ALT_COLORS: Record<number, { color: string; role: BoardArrow['role'] }> = 
   5: { color: 'rgba(239, 68, 68, 0.62)', role: 'alt5' }
 };
 
+export type AlternativeLineSelection = 2 | 3 | 4 | 5 | null;
+
+const ALTERNATIVE_LINE_CYCLE: readonly AlternativeLineSelection[] = [null, 2, 3, 4, 5];
+
+export function cycleAlternativeLine(
+  selection: AlternativeLineSelection
+): AlternativeLineSelection {
+  const index = ALTERNATIVE_LINE_CYCLE.indexOf(selection);
+  return ALTERNATIVE_LINE_CYCLE[(index + 1) % ALTERNATIVE_LINE_CYCLE.length] ?? null;
+}
+
 export const BEST_ARROW_COLOR = 'rgba(34, 197, 94, 0.92)';
 export const PLAYED_ARROW_COLOR = 'rgba(56, 189, 248, 0.92)';
 
@@ -67,10 +78,9 @@ export function computeBoardArrows(params: {
   expectedRequestId: number;
   expectedMoves?: readonly string[];
   showArrows: boolean;
+  selectedLine?: AlternativeLineSelection;
 }): BoardArrow[] {
-  const { currentNode, analysis, expectedRequestId, expectedMoves, showArrows } = params;
-  if (!showArrows) return [];
-
+  const { currentNode, analysis, expectedRequestId, expectedMoves, showArrows, selectedLine = null } = params;
   const synced = isAnalysisCurrent(analysis, expectedRequestId, expectedMoves);
   const lines = synced && analysis ? analysis.lines : [];
 
@@ -84,28 +94,31 @@ export function computeBoardArrows(params: {
   const arrows: BoardArrow[] = [];
   const usedPairs = new Set<string>();
 
-  if (bestKey) usedPairs.add(bestKey);
-  if (playedKey) usedPairs.add(playedKey);
-
-  // Draw candidate lines 2-5 underneath
-  for (const line of lines) {
-    if (line.multipv < 2 || line.multipv > 5) continue;
-    const altCfg = ALT_COLORS[line.multipv];
-    const sq = parseUciSquares(line.pv[0]);
-    if (!altCfg || !sq) continue;
-    const pairKey = `${sq.startSquare}-${sq.endSquare}`;
-    if (usedPairs.has(pairKey)) continue;
-    usedPairs.add(pairKey);
-    arrows.push({
-      startSquare: sq.startSquare,
-      endSquare: sq.endSquare,
-      color: altCfg.color,
-      role: altCfg.role
-    });
+  if (selectedLine !== null) {
+    const altCfg = ALT_COLORS[selectedLine];
+    const line = lines.find((candidate) => candidate.multipv === selectedLine);
+    const sq = line ? parseUciSquares(line.pv[0]) : null;
+    if (altCfg && sq) {
+      const pairKey = `${sq.startSquare}-${sq.endSquare}`;
+      if (!showArrows || (pairKey !== bestKey && pairKey !== playedKey)) {
+        usedPairs.add(pairKey);
+        arrows.push({
+          startSquare: sq.startSquare,
+          endSquare: sq.endSquare,
+          color: altCfg.color,
+          role: altCfg.role
+        });
+      }
+    }
   }
 
-  // Draw played continuation (blue) when it differs from engine best (or when engine best hasn't arrived)
-  if (playedSquares && playedKey !== bestKey) {
+  if (
+    showArrows &&
+    playedSquares &&
+    playedKey !== null &&
+    playedKey !== bestKey &&
+    !usedPairs.has(playedKey)
+  ) {
     arrows.push({
       startSquare: playedSquares.startSquare,
       endSquare: playedSquares.endSquare,
@@ -114,8 +127,7 @@ export function computeBoardArrows(params: {
     });
   }
 
-  // Draw engine best move (green) on top
-  if (bestSquares) {
+  if (showArrows && bestSquares) {
     arrows.push({
       startSquare: bestSquares.startSquare,
       endSquare: bestSquares.endSquare,

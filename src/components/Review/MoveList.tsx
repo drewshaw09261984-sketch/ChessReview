@@ -294,13 +294,13 @@ export function MoveList({
   return (
     <div
       data-testid="move-list"
+      data-current-ply={ply}
       className="flex h-full flex-col rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
     >
-      <div className="mb-2 flex items-center justify-between border-b border-cyan-400/20 pb-2">
-        <span className="text-xs font-semibold tracking-wider text-cyan-300 uppercase">
+      <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/20 pb-2">
+        <span className="col-start-2 text-center text-xs font-semibold tracking-wider text-cyan-300 uppercase">
           Move Tree
         </span>
-        <span className="font-mono text-[11px] text-zinc-400">Ply {ply}</span>
       </div>
 
       {rows.length === 0 ? (

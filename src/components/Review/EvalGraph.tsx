@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { MoveClass, StoredPositionRow } from '../../../shared/types';
 import { formatEvalBarLabel, scoreToWhiteWinProb } from '../../../shared/winProb';
 
@@ -15,8 +15,6 @@ interface EvalGraphProps {
   onSelectPly: (ply: number) => void;
 }
 
-const SVG_W = 600;
-const SVG_H = 120;
 const PAD_X = 8;
 const PAD_Y = 10;
 
@@ -40,22 +38,42 @@ export function buildEvalGraphPoints(positions: readonly StoredPositionRow[]): E
 
 export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const graphRef = useRef<HTMLDivElement | null>(null);
+  const [dimensions, setDimensions] = useState({ width: 600, height: 180 });
   const [scrubbing, setScrubbing] = useState(false);
 
   const points = useMemo(() => buildEvalGraphPoints(positions), [positions]);
+  const hasGraph = points.length >= 2;
+
+  useEffect(() => {
+    if (!hasGraph) return;
+    const container = graphRef.current;
+    if (!container) return;
+
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setDimensions({ width, height });
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [hasGraph]);
 
   const toX = useCallback(
     (ply: number) => {
       const maxPly = Math.max(1, points.length - 1);
-      return PAD_X + (ply / maxPly) * (SVG_W - PAD_X * 2);
+      return PAD_X + (ply / maxPly) * (dimensions.width - PAD_X * 2);
     },
-    [points.length]
+    [dimensions.width, points.length]
   );
 
-  const toY = useCallback((whiteWinPct: number) => {
-    const clamped = Math.max(0, Math.min(100, whiteWinPct));
-    return PAD_Y + ((100 - clamped) / 100) * (SVG_H - PAD_Y * 2);
-  }, []);
+  const toY = useCallback(
+    (whiteWinPct: number) => {
+      const clamped = Math.max(0, Math.min(100, whiteWinPct));
+      return PAD_Y + ((100 - clamped) / 100) * (dimensions.height - PAD_Y * 2);
+    },
+    [dimensions.height]
+  );
 
   const linePath = useMemo(() => {
     if (points.length === 0) return '';
@@ -68,9 +86,9 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
     if (points.length === 0) return '';
     const firstX = toX(points[0]!.ply).toFixed(1);
     const lastX = toX(points[points.length - 1]!.ply).toFixed(1);
-    const baseY = (SVG_H - PAD_Y).toFixed(1);
+    const baseY = (dimensions.height - PAD_Y).toFixed(1);
     return `${linePath} L ${lastX} ${baseY} L ${firstX} ${baseY} Z`;
-  }, [linePath, points, toX]);
+  }, [dimensions.height, linePath, points, toX]);
 
   const jumpFromPointer = useCallback(
     (clientX: number) => {
@@ -115,25 +133,27 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
       data-ply={currentPly}
       className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
     >
-      <div className="mb-1.5 flex items-center justify-between text-xs">
-        <span className="font-semibold tracking-wider text-cyan-300 uppercase">
+      <div className="relative mb-1.5 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/15 pb-1.5 text-xs">
+        <span className="col-start-2 text-center font-semibold tracking-wider text-cyan-300 uppercase">
           Eval
-        </span>
-        <span className="font-mono text-[11px] text-zinc-400">
-          {activePoint ? `Ply ${activePoint.ply} • ${activePoint.evalLabel}` : 'Run a review to plot'}
         </span>
       </div>
 
-      {points.length < 2 ? (
+      {!hasGraph ? (
         <div className="flex h-24 items-center justify-center rounded-xl border border-dashed border-cyan-400/20 bg-[#060911]/75 text-xs text-zinc-500">
           Run a game review to view the evaluation waveform &amp; blunder markers.
         </div>
       ) : (
-        <div className="relative overflow-hidden rounded-xl border border-cyan-400/20 bg-[#060911]/90">
+        <div
+          ref={graphRef}
+          className="relative h-24 w-full overflow-hidden rounded-xl border border-cyan-400/20 bg-[#060911]/90"
+        >
           <svg
             ref={svgRef}
-            viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-            className="h-24 w-full cursor-crosshair select-none"
+            viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
+            width={dimensions.width}
+            height={dimensions.height}
+            className="block h-full w-full cursor-crosshair select-none"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -149,12 +169,13 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
             {/* 50% equilibrium line */}
             <line
               x1={PAD_X}
-              y1={SVG_H / 2}
-              x2={SVG_W - PAD_X}
-              y2={SVG_H / 2}
+              y1={dimensions.height / 2}
+              x2={dimensions.width - PAD_X}
+              y2={dimensions.height / 2}
               stroke="rgba(0, 240, 255, 0.28)"
               strokeDasharray="4 4"
               strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
             />
 
             {/* Area & neon waveform */}
@@ -166,6 +187,7 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
               strokeWidth="2"
               strokeLinejoin="round"
               strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
             />
 
             {/* Blunder / Miss / Mistake / Brilliant markers */}
@@ -183,6 +205,7 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
                   fill={color}
                   stroke="#060911"
                   strokeWidth="1.5"
+                  vectorEffect="non-scaling-stroke"
                 />
               );
             })}
@@ -194,10 +217,11 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
                   x1={toX(activePoint.ply)}
                   y1={PAD_Y - 2}
                   x2={toX(activePoint.ply)}
-                  y2={SVG_H - PAD_Y + 2}
+                  y2={dimensions.height - PAD_Y + 2}
                   stroke="#f8fafc"
                   strokeWidth="1.5"
                   strokeOpacity="0.8"
+                  vectorEffect="non-scaling-stroke"
                 />
                 <circle
                   cx={toX(activePoint.ply)}
@@ -206,6 +230,7 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
                   fill="#00f0ff"
                   stroke="#f8fafc"
                   strokeWidth="1.5"
+                  vectorEffect="non-scaling-stroke"
                 />
               </g>
             )}

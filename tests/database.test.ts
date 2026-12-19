@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { Chess } from 'chess.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppDatabase } from '../electron/db/database';
@@ -77,6 +78,24 @@ describe('AppDatabase migrations, persistence across restart, and re-grading', (
     const regraded = db2.regradeReview(saved.id)!;
     expect(regraded.whiteAcc).toBeCloseTo(saved.whiteAcc, 5);
     expect(regraded.positions[1]?.classification).toBe('book');
+
+    const rawDb = new Database(db2.getPath());
+    rawDb
+      .prepare('UPDATE reviews SET classifier_version = 3 WHERE id = ?')
+      .run(saved.id);
+    rawDb
+      .prepare("UPDATE positions SET class = 'tricky' WHERE review_id = ? AND ply = 1")
+      .run(saved.id);
+    rawDb.close();
+    const autoRegraded = db2.getReviewById(saved.id)!;
+    expect(autoRegraded.classifierVersion).toBe(4);
+    expect(autoRegraded.positions[1]?.classification).toBe('book');
+
+    expect(db2.deleteGame(saved.gameId)).toBe(true);
+    expect(db2.deleteGame(saved.gameId)).toBe(false);
+    expect(db2.listLibraryGames()).toHaveLength(0);
+    expect(db2.listReviews()).toHaveLength(0);
+    expect(db2.getReviewById(saved.id)).toBeNull();
     db2.close();
   });
 });
