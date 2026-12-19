@@ -110,12 +110,12 @@ export function ReviewSummary({
   return (
     <section
       data-testid="review-summary"
-      className="flex flex-col gap-3 rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
+      className="flex min-w-0 flex-col gap-3 rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
     >
       {/* Opening Banner */}
       <div
         data-testid="opening-banner"
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-cyan-400/20 bg-[#060911]/85 px-4 py-3"
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-cyan-400/20 bg-[#060911]/85 px-2.5 py-2 sm:gap-3 sm:px-4 sm:py-3"
       >
         <div className="flex min-w-0 flex-col gap-1">
           {playerNames && (
@@ -129,7 +129,7 @@ export function ReviewSummary({
           )}
           <div className="flex min-w-0 items-center gap-2">
             <BookOpen className="h-5 w-5 shrink-0 text-amber-300" />
-            <span className="truncate text-base font-semibold text-zinc-100" title={bannerName}>
+            <span className="min-w-0 truncate text-base font-semibold text-zinc-100" title={bannerName}>
               {bannerName}
             </span>
           </div>
@@ -138,7 +138,7 @@ export function ReviewSummary({
           <button
             type="button"
             onClick={onCancelReview}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-950/60 px-2.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-400/40 bg-rose-950/60 px-2.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60"
           >
             <X className="h-3.5 w-3.5" />
             Cancel
@@ -148,7 +148,7 @@ export function ReviewSummary({
             type="button"
             disabled={!hasBoardMoves}
             onClick={onReviewBoardMoves}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-40"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-cyan-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-40"
           >
             <Play className="h-3.5 w-3.5" />
             Review Board
@@ -185,14 +185,14 @@ export function ReviewSummary({
       {summary && activeReview && (
         <div className="space-y-2.5">
           {/* Accuracy + Elo Estimate Header */}
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid min-w-0 grid-cols-1 gap-2 min-[720px]:grid-cols-2">
             {[
               { label: activeReview.game.white || 'White', side: summary.white, isWhite: true },
               { label: activeReview.game.black || 'Black', side: summary.black, isWhite: false }
             ].map((entry) => (
               <div
                 key={entry.isWhite ? 'white' : 'black'}
-                className="rounded-xl border border-white/10 bg-[#060911]/85 p-2.5"
+                className="min-w-0 rounded-xl border border-white/10 bg-[#060911]/85 p-2 sm:p-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <BeveledAccuracyGauge accuracy={entry.side.accuracy} isWhite={entry.isWhite} />

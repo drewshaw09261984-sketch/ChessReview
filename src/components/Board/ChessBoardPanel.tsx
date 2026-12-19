@@ -23,8 +23,10 @@ import {
 } from '../../../shared/boardSync';
 import {
   BOARD_THEMES,
+  MOVE_CLASS_META,
   type AnalysisSnapshot,
   type BoardThemeId,
+  type MoveClass,
   type MoveNode,
   type PieceStyleId
 } from '../../../shared/types';
@@ -39,6 +41,7 @@ interface PendingPromotion {
 }
 
 interface ChessBoardPanelProps {
+  boardSize: number;
   fen: string;
   historyUci: string[];
   currentNode: MoveNode;
@@ -72,7 +75,18 @@ interface ChessBoardPanelProps {
   onResetBoard: () => void;
 }
 
+const HALO_CLASSES = new Set<MoveClass>([
+  'tricky',
+  'brilliant',
+  'great',
+  'miss',
+  'blunder',
+  'mistake',
+  'inaccuracy'
+]);
+
 export function ChessBoardPanel({
+  boardSize,
   fen,
   historyUci,
   currentNode,
@@ -153,6 +167,10 @@ export function ChessBoardPanel({
     () => (preview || drillOverlay ? null : computeDestinationBadge(currentNode)),
     [currentNode, drillOverlay, preview]
   );
+  const haloColor =
+    destinationBadge && HALO_CLASSES.has(destinationBadge.classification)
+      ? MOVE_CLASS_META[destinationBadge.classification].bgColor
+      : null;
   const lastMoveSquares = useMemo(
     () => (preview ? preview.lastMove : drillOverlay ? null : computeLastMoveSquares(currentNode)),
     [currentNode, drillOverlay, preview]
@@ -266,6 +284,7 @@ export function ChessBoardPanel({
     ({ square, children }) => {
       const style = squareStyles[square];
       const hasBadge = destinationBadge?.square === square;
+      const hasHalo = hasBadge && haloColor !== null;
       return (
         <div
           data-square-id={square}
@@ -276,14 +295,26 @@ export function ChessBoardPanel({
             ...style
           }}
         >
-          {children}
+          {hasHalo && haloColor ? (
+            <span
+              data-testid={`square-halo-${destinationBadge.classification}`}
+              data-halo-square={square}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-[8%] z-0 rounded-full"
+              style={{
+                background: `radial-gradient(circle, color-mix(in srgb, ${haloColor} 68%, transparent) 0%, color-mix(in srgb, ${haloColor} 38%, transparent) 52%, transparent 78%)`,
+                filter: `drop-shadow(0 0 7px color-mix(in srgb, ${haloColor} 78%, transparent))`
+              }}
+            />
+          ) : null}
+          <div className="relative z-[1] h-full w-full">{children}</div>
           {hasBadge && destinationBadge ? (
             <MoveBadge classification={destinationBadge.classification} />
           ) : null}
         </div>
       );
     },
-    [destinationBadge, squareStyles]
+    [destinationBadge, haloColor, squareStyles]
   );
 
   const themeColors = BOARD_THEMES[boardTheme];
@@ -421,11 +452,8 @@ export function ChessBoardPanel({
           </div>
 
           <div
-            style={{
-              width:
-                'clamp(340px, min(calc(100dvh - 340px), calc(100vw - 900px)), 960px)'
-            }}
-            className={`relative aspect-square min-w-0 flex-none overflow-hidden rounded-lg border border-cyan-500/35 bg-[#060911] p-1 ${pieceFilterClass}`}
+            style={{ width: boardSize, maxWidth: '100%' }}
+            className={`relative aspect-square min-w-0 overflow-hidden rounded-lg border border-cyan-500/35 bg-[#060911] p-1 ${pieceFilterClass}`}
           >
             <Chessboard options={boardOptions} />
             {pendingPromotion && (
@@ -454,14 +482,14 @@ export function ChessBoardPanel({
       </div>
 
       {/* Tactical Transport Bar */}
-      <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/25 bg-[#0b1222]/85 px-3 py-2 backdrop-blur-md">
-        <div className="flex items-center gap-1.5">
+      <div className="flex w-full flex-wrap items-center justify-center gap-2 rounded-xl border border-cyan-400/25 bg-[#0b1222]/85 px-2 py-2 backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
           <button
             type="button"
             title="Start (Home)"
             disabled={!canGoBack}
             onClick={onGoStart}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35 max-[420px]:p-1.5"
           >
             <ChevronFirst className="h-5 w-5" />
           </button>
@@ -470,7 +498,7 @@ export function ChessBoardPanel({
             title="Previous move (Left Arrow)"
             disabled={!canGoBack}
             onClick={onGoBack}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35 max-[420px]:p-1.5"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -481,7 +509,7 @@ export function ChessBoardPanel({
             aria-pressed={isAutoplaying}
             disabled={!isAutoplaying && !canGoForward}
             onClick={onToggleAutoplay}
-            className="rounded-lg border border-cyan-400/30 bg-[#060911]/80 p-1.5 text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10 disabled:opacity-35"
+            className="rounded-lg border border-cyan-400/30 bg-[#060911]/80 p-1 text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10 disabled:opacity-35"
           >
             {isAutoplaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
           </button>
@@ -490,7 +518,7 @@ export function ChessBoardPanel({
             title="Next move (Right Arrow)"
             disabled={!canGoForward}
             onClick={onGoForward}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35 max-[420px]:p-1.5"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
@@ -499,7 +527,7 @@ export function ChessBoardPanel({
             title="End of line (End)"
             disabled={!canGoForward}
             onClick={onGoEnd}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35"
+            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35 max-[420px]:p-1.5"
           >
             <ChevronLast className="h-5 w-5" />
           </button>
@@ -510,7 +538,7 @@ export function ChessBoardPanel({
             aria-label={selectedLine === null ? 'Show alternative line: Off' : `Show alternative line ${selectedLine}`}
             aria-pressed={selectedLine !== null}
             onClick={onCycleAlternativeLine}
-            className={`ml-1 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
               selectedLine !== null
                 ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
                 : 'border-white/10 bg-[#060911]/80 text-zinc-400 hover:border-amber-400/40 hover:text-amber-200'
@@ -521,7 +549,7 @@ export function ChessBoardPanel({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
           <button
             type="button"
             title="Flip board (F)"

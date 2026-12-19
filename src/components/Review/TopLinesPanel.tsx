@@ -53,7 +53,7 @@ export function TopLinesPanel({
       data-testid="top-lines-panel"
       data-ply={ply}
       data-request-id={requestId}
-      className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
+      className="min-w-0 rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
       onMouseLeave={() => onHoverPreview(null)}
     >
       <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/15 pb-1.5 text-xs">
@@ -96,7 +96,7 @@ export function TopLinesPanel({
                     onAddVariation([firstStep.uci]);
                   }
                 }}
-                className="flex cursor-pointer items-center gap-2 rounded-md border border-white/5 bg-[#060911]/75 px-2 py-1 text-xs transition hover:border-cyan-400/40 hover:bg-cyan-500/10"
+                className="flex min-w-0 flex-wrap cursor-pointer items-center gap-2 rounded-md border border-white/5 bg-[#060911]/75 px-2 py-1 text-xs transition hover:border-cyan-400/40 hover:bg-cyan-500/10"
               >
                 <span className="w-5 shrink-0 font-mono text-[11px] text-cyan-300/75">
                   #{line.multipv}
@@ -115,7 +115,7 @@ export function TopLinesPanel({
                 <span className="w-16 shrink-0 font-mono text-[10px] text-zinc-400">
                   d{line.depth} • {formatNodes(line.nodes)}
                 </span>
-                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden font-mono text-[11px] text-zinc-200">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 font-mono text-[11px] text-zinc-200">
                   {steps.length === 0 ? (
                     <span className="text-zinc-500">(terminal)</span>
                   ) : (

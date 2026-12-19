@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Chess } from 'chess.js';
 import { Activity, AlertTriangle, BookOpen, Download, LayoutGrid, Library, Pause, Play, Sliders } from 'lucide-react';
 import { cycleAlternativeLine, isAnalysisCurrent, type AlternativeLineSelection } from '../shared/boardSync';
@@ -60,6 +60,12 @@ import mainLogo from './assets/main_logo.png';
 type ActiveTab = 'board' | 'diagnostics';
 
 const STARTPOS_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const MAX_BOARD_SIZE = 960;
+const MIN_BOARD_SIZE = 280;
+const RIGHT_PANEL_MIN_WIDTH = 380;
+const EVAL_BAR_WIDTH = 44;
+const BOARD_COLUMN_EXTRA_WIDTH = 74;
+const RESERVED_BOARD_HEIGHT = 150;
 const RAPID_TEST_FENS = [
   STARTPOS_FEN,
   'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
@@ -141,6 +147,30 @@ export function App() {
   const stressTargetIdRef = useRef<number | null>(null);
   const stressStartTimeRef = useRef<number>(0);
   const bestMoveByFenRef = useRef<Map<string, string>>(new Map());
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const [workspaceBounds, setWorkspaceBounds] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const workspace = workspaceRef.current;
+    if (!workspace) return;
+
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      setWorkspaceBounds((current) =>
+        current.width === width && current.height === height ? current : { width, height }
+      );
+    });
+
+    observer.observe(workspace);
+    return () => observer.disconnect();
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (workspaceBounds.width > 0 && workspaceBounds.width < 1080) {
+      setLibraryOpen(false);
+    }
+  }, [workspaceBounds.width]);
 
   const currentNode = useMemo(() => getCurrentNode(tree), [tree]);
   const historyUci = useMemo(
@@ -1091,6 +1121,33 @@ export function App() {
 
   const activePreview =
     hoverPreview ?? (followUpPlayback ? followUpPlayback.frames[followUpPlayback.stepIndex] ?? null : null);
+  const isStackedWorkspace = workspaceBounds.width < 860;
+  const libraryWidth =
+    libraryOpen && workspaceBounds.width >= 1080
+      ? workspaceBounds.width < 1280
+        ? 216
+        : 288
+      : 0;
+  const outerPadding = workspaceBounds.width >= 1280 ? 32 : 16;
+  const gridGap = workspaceBounds.width >= 1280 ? 16 : 12;
+  const reservedPanelWidth = isStackedWorkspace ? 0 : RIGHT_PANEL_MIN_WIDTH;
+  const maxBoardWidth =
+    workspaceBounds.width -
+    libraryWidth -
+    reservedPanelWidth -
+    EVAL_BAR_WIDTH -
+    6 -
+    24 -
+    outerPadding -
+    gridGap;
+  const maxBoardHeight = workspaceBounds.height - RESERVED_BOARD_HEIGHT;
+  const boardSize = Math.max(
+    MIN_BOARD_SIZE,
+    Math.min(maxBoardWidth, maxBoardHeight, MAX_BOARD_SIZE)
+  );
+  const workspaceGridStyle: CSSProperties & { '--board-column-width': string } = {
+    '--board-column-width': `${boardSize + BOARD_COLUMN_EXTRA_WIDTH}px`
+  };
   const statusBannerMessage =
     diagnostics.status === 'missing'
       ? 'Stockfish was not found. Select an engine binary to enable live analysis and game reviews.'
@@ -1218,7 +1275,7 @@ export function App() {
 
       {/* Main Content */}
       {activeTab === 'board' ? (
-        <div className="flex flex-1 overflow-hidden">
+        <div ref={workspaceRef} className="relative flex min-h-0 flex-1 overflow-hidden">
           <LibrarySidebar
             isOpen={libraryOpen}
             games={libraryGames}
@@ -1229,100 +1286,104 @@ export function App() {
             onDeleteGame={(id) => void handleDeleteLibraryGame(id)}
             deleteDisabled={reviewProgress?.status === 'running'}
           />
-          <main className="hud-enter grid min-h-0 min-w-0 w-full flex-1 items-start gap-4 overflow-y-auto p-4 xl:grid-cols-[max-content_minmax(420px,1fr)]">
-          <div className="flex min-w-0 flex-col gap-3">
-            <ChessBoardPanel
-              fen={drillOverlay ? drillOverlay.fen : currentNode.fen}
-              historyUci={historyUci}
-              currentNode={currentNode}
-              preview={activePreview}
-              drillOverlay={drillOverlay}
-              boardTheme={appSettings.boardTheme}
-              pieceStyle={appSettings.pieceStyle}
-              analysis={analysis}
-              expectedRequestId={boardRequestId}
-              orientation={orientation}
-              showArrows={showArrows}
-              selectedLine={selectedAlternativeLine}
-              isAutoplaying={isAutoplaying}
-              muted={muted}
-              canGoBack={currentNode.parentId !== null}
-              canGoForward={currentNode.children.length > 0}
-              onPlayMove={handlePlayMove}
-              onFlip={handleFlip}
-              onToggleAutoplay={handleToggleAutoplay}
-              onToggleArrows={() => setShowArrows((s) => !s)}
-              onCycleAlternativeLine={() => setSelectedAlternativeLine(cycleAlternativeLine)}
-              onToggleMute={handleToggleMute}
-              onGoStart={handleGoStart}
-              onGoBack={handleGoBack}
-              onGoForward={handleGoForward}
-              onGoEnd={handleGoEnd}
-              onResetBoard={handleResetBoard}
-            />
+          <main
+            className="workspace-grid hud-enter min-h-0 min-w-0 flex-1 items-start overflow-y-auto"
+            style={workspaceGridStyle}
+          >
+            <div className="workspace-column flex min-w-0 flex-col gap-3">
+              <ChessBoardPanel
+                boardSize={boardSize}
+                fen={drillOverlay ? drillOverlay.fen : currentNode.fen}
+                historyUci={historyUci}
+                currentNode={currentNode}
+                preview={activePreview}
+                drillOverlay={drillOverlay}
+                boardTheme={appSettings.boardTheme}
+                pieceStyle={appSettings.pieceStyle}
+                analysis={analysis}
+                expectedRequestId={boardRequestId}
+                orientation={orientation}
+                showArrows={showArrows}
+                selectedLine={selectedAlternativeLine}
+                isAutoplaying={isAutoplaying}
+                muted={muted}
+                canGoBack={currentNode.parentId !== null}
+                canGoForward={currentNode.children.length > 0}
+                onPlayMove={handlePlayMove}
+                onFlip={handleFlip}
+                onToggleAutoplay={handleToggleAutoplay}
+                onToggleArrows={() => setShowArrows((s) => !s)}
+                onCycleAlternativeLine={() => setSelectedAlternativeLine(cycleAlternativeLine)}
+                onToggleMute={handleToggleMute}
+                onGoStart={handleGoStart}
+                onGoBack={handleGoBack}
+                onGoForward={handleGoForward}
+                onGoEnd={handleGoEnd}
+                onResetBoard={handleResetBoard}
+              />
 
-            <EvalGraph
-              positions={activeReview?.positions ?? []}
-              currentPly={currentPly}
-              onSelectPly={handleSelectGraphPly}
-            />
+              <EvalGraph
+                positions={activeReview?.positions ?? []}
+                currentPly={currentPly}
+                onSelectPly={handleSelectGraphPly}
+              />
 
-            <RetryDrillPanel
-              hasReview={activeReview !== null}
-              whiteMistakeCount={whiteMistakeTargets.length}
-              blackMistakeCount={blackMistakeTargets.length}
-              drill={activeDrill}
-              onStartDrill={handleStartDrill}
-              onRequestHint={handleRequestDrillHint}
-              onExitDrill={handleExitDrill}
-            />
+              <RetryDrillPanel
+                hasReview={activeReview !== null}
+                whiteMistakeCount={whiteMistakeTargets.length}
+                blackMistakeCount={blackMistakeTargets.length}
+                drill={activeDrill}
+                onStartDrill={handleStartDrill}
+                onRequestHint={handleRequestDrillHint}
+                onExitDrill={handleExitDrill}
+              />
 
-            <CoachCard
-              ply={currentPly}
-              classification={currentNode.classification ?? null}
-              accuracy={coachAccuracy}
-              feedback={coachFeedback}
-              isPlayingFollowUp={followUpPlayback !== null}
-              followUpStepIndex={followUpPlayback?.stepIndex ?? 0}
-              onToggleFollowUp={handleToggleFollowUp}
-            />
-          </div>
-
-          <div className="flex min-h-[420px] min-w-0 flex-col gap-3">
-            <ReviewSummary
-              liveOpening={liveOpening}
-              reviewProgress={reviewProgress}
-              reviewError={reviewError}
-              activeReview={activeReview}
-              gamePlayers={activeGame}
-              hasBoardMoves={tree.root.children.length > 0}
-              onReviewBoardMoves={handleReviewBoardMoves}
-              onCancelReview={handleCancelReview}
-            />
-
-            <TopLinesPanel
-              fen={currentNode.fen}
-              ply={currentPly}
-              requestId={boardRequestId}
-              analysis={analysis}
-              isSynced={boardAnalysisSynced}
-              isReviewRunning={reviewProgress?.status === 'running'}
-              isEngineMissing={diagnostics.status === 'missing'}
-              onHoverPreview={setHoverPreview}
-              onAddVariation={handleAddVariationMoves}
-            />
-
-            <div className="flex-1">
-              <MoveList
-                root={tree.root}
-                currentId={tree.currentId}
-                onSelectNode={handleSelectNode}
-                onPromoteVariation={handlePromoteVariation}
-                onDeleteVariation={handleDeleteVariation}
+              <CoachCard
+                ply={currentPly}
+                classification={currentNode.classification ?? null}
+                accuracy={coachAccuracy}
+                feedback={coachFeedback}
+                isPlayingFollowUp={followUpPlayback !== null}
+                followUpStepIndex={followUpPlayback?.stepIndex ?? 0}
+                onToggleFollowUp={handleToggleFollowUp}
               />
             </div>
-          </div>
-        </main>
+
+            <div className="workspace-column flex min-h-[420px] min-w-0 flex-col gap-3">
+              <ReviewSummary
+                liveOpening={liveOpening}
+                reviewProgress={reviewProgress}
+                reviewError={reviewError}
+                activeReview={activeReview}
+                gamePlayers={activeGame}
+                hasBoardMoves={tree.root.children.length > 0}
+                onReviewBoardMoves={handleReviewBoardMoves}
+                onCancelReview={handleCancelReview}
+              />
+
+              <TopLinesPanel
+                fen={currentNode.fen}
+                ply={currentPly}
+                requestId={boardRequestId}
+                analysis={analysis}
+                isSynced={boardAnalysisSynced}
+                isReviewRunning={reviewProgress?.status === 'running'}
+                isEngineMissing={diagnostics.status === 'missing'}
+                onHoverPreview={setHoverPreview}
+                onAddVariation={handleAddVariationMoves}
+              />
+
+              <div className="min-w-0 flex-1">
+                <MoveList
+                  root={tree.root}
+                  currentId={tree.currentId}
+                  onSelectNode={handleSelectNode}
+                  onPromoteVariation={handlePromoteVariation}
+                  onDeleteVariation={handleDeleteVariation}
+                />
+              </div>
+            </div>
+          </main>
         </div>
       ) : (
         <div className="hud-enter flex-1">
