@@ -48,7 +48,7 @@ export function LibrarySidebar({
   return (
     <aside
       data-testid="library-sidebar"
-      className="absolute inset-y-0 left-0 z-30 flex w-[216px] shrink-0 flex-col border-r border-cyan-400/20 bg-[#080d19]/95 p-3 backdrop-blur-md min-[1080px]:relative min-[1080px]:z-auto min-[1280px]:w-72"
+      className="absolute inset-y-0 left-0 z-30 flex min-w-0 shrink-0 flex-col border-r border-cyan-400/20 bg-[#080d19]/95 p-3 backdrop-blur-md min-[1080px]:relative min-[1080px]:z-auto"
     >
       <div className="relative mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-cyan-400/15 pb-2">
         <span className="col-start-2 inline-flex items-center gap-2 text-xs font-bold tracking-wider text-cyan-200 uppercase">

@@ -311,7 +311,7 @@ export function MoveList({
         <div className="flex-1 space-y-1 overflow-y-auto pr-1">
           {rows.map((row) => (
             <div key={`${row.moveNumber}-${row.white?.id ?? row.black?.id ?? 'row'}`}>
-              <div className="grid grid-cols-[2.5rem_1fr_1fr] items-center gap-1 rounded-md px-1 py-0.5 text-xs hover:bg-white/[0.03]">
+              <div className="move-tree-row grid items-center gap-1 rounded-md px-1 py-0.5 text-xs hover:bg-white/[0.03]">
                 <span className="font-mono text-[11px] text-zinc-500">{row.moveNumber}.</span>
 
                 {row.white ? (

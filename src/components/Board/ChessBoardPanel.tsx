@@ -377,12 +377,12 @@ export function ChessBoardPanel({
       lightSquareNotationStyle: {
         color: themeColors.lightNotation,
         fontWeight: 700,
-        fontSize: '10px'
+        fontSize: 'calc(10px * var(--ui-scale))'
       },
       darkSquareNotationStyle: {
         color: themeColors.darkNotation,
         fontWeight: 700,
-        fontSize: '10px'
+        fontSize: 'calc(10px * var(--ui-scale))'
       },
       onPieceDrop: handlePieceDrop,
       onSquareClick: handleSquareClick

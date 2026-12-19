@@ -61,10 +61,7 @@ type ActiveTab = 'board' | 'diagnostics';
 
 const STARTPOS_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const MAX_BOARD_SIZE = 960;
-const MIN_BOARD_SIZE = 280;
-const RIGHT_PANEL_MIN_WIDTH = 380;
-const EVAL_BAR_WIDTH = 44;
-const BOARD_COLUMN_EXTRA_WIDTH = 74;
+const MIN_BOARD_SIZE = 260;
 const RESERVED_BOARD_HEIGHT = 150;
 const RAPID_TEST_FENS = [
   STARTPOS_FEN,
@@ -158,7 +155,9 @@ export function App() {
       if (!entry) return;
       const { width, height } = entry.contentRect;
       setWorkspaceBounds((current) =>
-        current.width === width && current.height === height ? current : { width, height }
+        current.width === width && current.height === height
+          ? current
+          : { width, height }
       );
     });
 
@@ -1121,32 +1120,47 @@ export function App() {
 
   const activePreview =
     hoverPreview ?? (followUpPlayback ? followUpPlayback.frames[followUpPlayback.stepIndex] ?? null : null);
-  const isStackedWorkspace = workspaceBounds.width < 860;
+  const uiScale =
+    workspaceBounds.width > 0 && workspaceBounds.height > 0
+      ? Math.max(
+          0.85,
+          Math.min(1.25, workspaceBounds.width / 1440, workspaceBounds.height / 900)
+        )
+      : 0.85;
+  const isStackedWorkspace = workspaceBounds.width < 880;
   const libraryWidth =
     libraryOpen && workspaceBounds.width >= 1080
-      ? workspaceBounds.width < 1280
-        ? 216
-        : 288
+      ? Math.max(200, Math.min(340, workspaceBounds.width * 0.17))
       : 0;
-  const outerPadding = workspaceBounds.width >= 1280 ? 32 : 16;
-  const gridGap = workspaceBounds.width >= 1280 ? 16 : 12;
-  const reservedPanelWidth = isStackedWorkspace ? 0 : RIGHT_PANEL_MIN_WIDTH;
+  const rightPanelMinWidth = Math.max(340, Math.min(600, workspaceBounds.width * 0.28));
+  const outerPadding = 16 * uiScale;
+  const gridGap = 12 * uiScale;
+  const evalBarWidth = 44 * uiScale;
+  const evalBarGap = 6 * uiScale;
+  const cardPadding = 26 * uiScale;
+  const reservedPanelWidth = isStackedWorkspace ? 0 : rightPanelMinWidth;
   const maxBoardWidth =
     workspaceBounds.width -
     libraryWidth -
     reservedPanelWidth -
-    EVAL_BAR_WIDTH -
-    6 -
-    24 -
+    evalBarWidth -
+    evalBarGap -
+    cardPadding -
     outerPadding -
     gridGap;
-  const maxBoardHeight = workspaceBounds.height - RESERVED_BOARD_HEIGHT;
+  const maxBoardHeight = workspaceBounds.height - RESERVED_BOARD_HEIGHT * uiScale;
   const boardSize = Math.max(
     MIN_BOARD_SIZE,
     Math.min(maxBoardWidth, maxBoardHeight, MAX_BOARD_SIZE)
   );
-  const workspaceGridStyle: CSSProperties & { '--board-column-width': string } = {
-    '--board-column-width': `${boardSize + BOARD_COLUMN_EXTRA_WIDTH}px`
+  const workspaceStyle: CSSProperties & {
+    '--ui-scale': number;
+    '--board-column-width': string;
+    '--right-panel-min-width': string;
+  } = {
+    '--ui-scale': uiScale,
+    '--board-column-width': `${boardSize + (76 * uiScale)}px`,
+    '--right-panel-min-width': `${rightPanelMinWidth}px`
   };
   const statusBannerMessage =
     diagnostics.status === 'missing'
@@ -1154,7 +1168,7 @@ export function App() {
       : diagnostics.engineError ?? analysis?.error ?? appError;
 
   return (
-    <div className="flex min-h-screen flex-col text-zinc-100">
+    <div className="app-shell flex h-dvh min-h-0 flex-col overflow-hidden text-zinc-100" style={workspaceStyle}>
       {/* Sci-Fi Tactical HUD Top Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-cyan-400/20 bg-[#060911]/90 px-5 py-2.5 backdrop-blur-md">
         <div className="flex items-center gap-3">
@@ -1275,7 +1289,7 @@ export function App() {
 
       {/* Main Content */}
       {activeTab === 'board' ? (
-        <div ref={workspaceRef} className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div ref={workspaceRef} className="review-workspace relative flex min-h-0 flex-1 overflow-hidden">
           <LibrarySidebar
             isOpen={libraryOpen}
             games={libraryGames}
@@ -1288,7 +1302,6 @@ export function App() {
           />
           <main
             className="workspace-grid hud-enter min-h-0 min-w-0 flex-1 items-start overflow-y-auto"
-            style={workspaceGridStyle}
           >
             <div className="workspace-column flex min-w-0 flex-col gap-3">
               <ChessBoardPanel

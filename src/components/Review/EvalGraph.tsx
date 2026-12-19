@@ -131,29 +131,30 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
     <section
       data-testid="eval-graph"
       data-ply={currentPly}
-      className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
+      className="eval-graph-card flex min-w-0 flex-col rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
     >
-      <div className="relative mb-1.5 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/15 pb-1.5 text-xs">
+      <div className="relative grid shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/15 px-3 pt-2 pb-1.5 text-xs">
         <span className="col-start-2 text-center font-semibold tracking-wider text-cyan-300 uppercase">
           Eval
         </span>
       </div>
 
       {!hasGraph ? (
-        <div className="flex h-24 items-center justify-center rounded-xl border border-dashed border-cyan-400/20 bg-[#060911]/75 text-xs text-zinc-500">
+        <div className="flex min-h-0 flex-1 items-center justify-center bg-[#060911]/75 px-2 text-center text-xs text-zinc-500">
           Run a game review to view the evaluation waveform &amp; blunder markers.
         </div>
       ) : (
         <div
           ref={graphRef}
-          className="relative h-24 w-full overflow-hidden rounded-xl border border-cyan-400/20 bg-[#060911]/90"
+          data-testid="eval-graph-plot"
+          className="relative min-h-0 w-full flex-1 overflow-hidden bg-[#060911]/90"
         >
           <svg
             ref={svgRef}
             viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
             width={dimensions.width}
             height={dimensions.height}
-            className="block h-full w-full cursor-crosshair select-none"
+            className="block h-full min-w-0 w-full max-w-full cursor-crosshair select-none"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
