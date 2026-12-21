@@ -13,11 +13,18 @@ import {
   type StartReviewAck,
   type StartReviewRequest
 } from '../shared/ipc';
+import { computePlayerStats } from '../shared/playerStats';
 import { evaluateRetryMoveWithScores } from '../shared/retryDrill';
 import {
+  DEFAULT_APPEARANCE_SETTINGS,
+  isAppThemeId,
+  isBoardThemeId,
+  isPieceStyleId,
   REVIEW_PRESET_NODES,
   type AnalysisSnapshot,
   type AppSettings,
+  type AppThemeId,
+  type AutoReviewQueueStatus,
   type BoardThemeId,
   type DbStatus,
   type DiagnosticsState,
@@ -25,19 +32,26 @@ import {
   type ImportResult,
   type LibraryGameItem,
   type PieceStyleId,
+  type PlayerSettings,
+  type PlayerStatsSnapshot,
   type ReviewPreset,
   type ReviewProgressEvent,
   type SavedReviewListItem,
-  type SavedReviewRecord
+  type SavedReviewRecord,
+  type StatsColorFilter,
+  type StatsFilter,
+  type StatsTimeControlFilter,
+  type StatsTimeRange
 } from '../shared/types';
 import { AppDatabase } from './db/database';
+import { AutoReviewQueue } from './engine/autoReviewQueue';
 import { discoverEngineBinary } from './engine/discovery';
 import { defaultThreadCount, LiveEngineController } from './engine/live';
 import { parsePgnForReview, ReviewCancelledError, ReviewPool } from './engine/reviewPool';
 import { fetchChessComGames } from './import/chessCom';
 import { SerializedImportHttpClient } from './import/httpClient';
 import { fetchLichessGames } from './import/lichess';
-import { parsePgnOrFenPaste } from './import/pgnFen';
+import { parsePgnOrFenBulk } from './import/pgnFen';
 
 const MAX_FEN_LENGTH = 256;
 const MAX_MOVES_LENGTH = 1024;
@@ -50,6 +64,7 @@ const PROD_CSP =
 let mainWindow: BrowserWindow | null = null;
 let liveController: LiveEngineController | null = null;
 let reviewPool: ReviewPool | null = null;
+let autoReviewQueue: AutoReviewQueue | null = null;
 let appDb: AppDatabase | null = null;
 let importClient: SerializedImportHttpClient | null = null;
 let lastDbStatus: DbStatus | null = null;
@@ -176,11 +191,23 @@ function validateStartReviewPayload(raw: unknown): StartReviewRequest | null {
   const source = typeof obj.source === 'string' && obj.source.length <= 64 ? obj.source : undefined;
   const sourceId =
     typeof obj.sourceId === 'string' && obj.sourceId.length <= 256 ? obj.sourceId : undefined;
+  let gameId: number | undefined;
+  if (obj.gameId !== undefined) {
+    if (
+      typeof obj.gameId !== 'number' ||
+      !Number.isSafeInteger(obj.gameId) ||
+      obj.gameId < 1
+    ) {
+      return null;
+    }
+    gameId = obj.gameId;
+  }
 
   return {
     reviewRequestId: obj.reviewRequestId,
     pgn: obj.pgn,
     preset: obj.preset,
+    gameId,
     source,
     sourceId
   };
@@ -200,6 +227,9 @@ function initializeServices(): void {
         broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_ANALYSIS_UPDATE, snapshot);
       },
       onDiagnosticsUpdate: (state: DiagnosticsState) => {
+        if (state.engine.binaryPath && state.engine.idName) {
+          autoReviewQueue?.setEngineBinary(state.engine.binaryPath, state.engine.idName);
+        }
         broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, {
           ...state,
           db: lastDbStatus
@@ -212,6 +242,17 @@ function initializeServices(): void {
     }
   );
 
+  autoReviewQueue = new AutoReviewQueue(appDb, {
+    onStatusChange: (status: AutoReviewQueueStatus) => {
+      broadcastToRenderer(IPC_CHANNELS.AUTO_REVIEW_ON_STATUS, status);
+    },
+    onGameReviewed: (saved: SavedReviewRecord) => {
+      lastDbStatus = appDb?.runHealthCheck() ?? lastDbStatus;
+      broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, getDiagnosticsState());
+      broadcastToRenderer(IPC_CHANNELS.REVIEW_ON_COMPLETE, saved);
+    }
+  });
+
   const discovery = discoverEngineBinary({
     isPackaged: app.isPackaged,
     appRoot: app.getAppPath(),
@@ -221,9 +262,12 @@ function initializeServices(): void {
 
   if (discovery.binaryPath && discovery.source !== 'none') {
     liveController.startBinary(discovery.binaryPath, discovery.source);
+    autoReviewQueue.setEngineBinary(discovery.binaryPath);
   } else {
     liveController.markMissing();
   }
+
+  autoReviewQueue.bootstrapFromDb();
 }
 
 function registerIpcHandlers(): void {
@@ -256,6 +300,7 @@ function registerIpcHandlers(): void {
         error: 'Engine controller is not initialized.'
       };
     }
+    autoReviewQueue?.yieldForLiveActivity();
     return liveController.analyze(req);
   });
 
@@ -308,6 +353,7 @@ function registerIpcHandlers(): void {
       const selected = result.filePaths[0];
       writeCustomEnginePath(selected);
       liveController?.startBinary(selected, 'custom');
+      autoReviewQueue?.setEngineBinary(selected);
     }
     return getDiagnosticsState();
   });
@@ -381,6 +427,7 @@ function registerIpcHandlers(): void {
       req.sourceId ??
       createHash('sha256').update(parsed.pgn).digest('hex').slice(0, 24);
 
+    autoReviewQueue?.beginUserYield();
     liveController.pause();
 
     const pool = reviewPool;
@@ -414,6 +461,7 @@ function registerIpcHandlers(): void {
       })
       .then((positions) => {
         const saved = db.saveReview({
+          gameId: req.gameId,
           game: {
             source,
             sourceId,
@@ -464,6 +512,7 @@ function registerIpcHandlers(): void {
       })
       .finally(() => {
         liveController?.resume();
+        autoReviewQueue?.endUserYield();
       });
 
     return {
@@ -473,33 +522,179 @@ function registerIpcHandlers(): void {
     };
   });
 
+  ipcMain.handle(IPC_CHANNELS.AUTO_REVIEW_GET_STATUS, (): AutoReviewQueueStatus => {
+    return (
+      autoReviewQueue?.getStatus() ?? {
+        total: 0,
+        completed: 0,
+        pending: 0,
+        errorCount: 0,
+        activeGameId: null,
+        paused: false,
+        running: false,
+        yieldedToUser: false
+      }
+    );
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.AUTO_REVIEW_SET_PAUSED,
+    (_event, rawPaused: unknown): AutoReviewQueueStatus => {
+      const paused = Boolean(rawPaused);
+      autoReviewQueue?.setPaused(paused);
+      return (
+        autoReviewQueue?.getStatus() ?? {
+          total: 0,
+          completed: 0,
+          pending: 0,
+          errorCount: 0,
+          activeGameId: null,
+          paused,
+          running: false,
+          yieldedToUser: false
+        }
+      );
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.AUTO_REVIEW_RETRY_FAILED, (): AutoReviewQueueStatus => {
+    autoReviewQueue?.retryFailed();
+    return (
+      autoReviewQueue?.getStatus() ?? {
+        total: 0,
+        completed: 0,
+        pending: 0,
+        errorCount: 0,
+        activeGameId: null,
+        paused: false,
+        running: false,
+        yieldedToUser: false
+      }
+    );
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PLAYER_SETTINGS_GET, (): PlayerSettings => {
+    return appDb ? appDb.getPlayerSettings() : { primaryPlayer: null, playerAliases: [] };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PLAYER_SETTINGS_UPDATE, (_event, raw: unknown): PlayerSettings => {
+    if (!appDb || !raw || typeof raw !== 'object') {
+      return appDb ? appDb.getPlayerSettings() : { primaryPlayer: null, playerAliases: [] };
+    }
+    const obj = raw as Record<string, unknown>;
+    const primaryPlayer =
+      typeof obj.primaryPlayer === 'string' ? obj.primaryPlayer : null;
+    const playerAliases = Array.isArray(obj.playerAliases)
+      ? obj.playerAliases.filter((a): a is string => typeof a === 'string').slice(0, 50)
+      : [];
+    return appDb.savePlayerSettings({ primaryPlayer, playerAliases });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.STATS_GET_SNAPSHOT, (_event, rawFilter: unknown): PlayerStatsSnapshot => {
+    const db = appDb;
+    const savedPlayer = db ? db.getPlayerSettings() : { primaryPlayer: null, playerAliases: [] };
+    const obj = rawFilter && typeof rawFilter === 'object' ? (rawFilter as Record<string, unknown>) : {};
+
+    const timeRange: StatsTimeRange =
+      obj.timeRange === 'all' ||
+      obj.timeRange === '30d' ||
+      obj.timeRange === '7d' ||
+      obj.timeRange === 'last10' ||
+      obj.timeRange === 'last25' ||
+      obj.timeRange === 'last50'
+        ? obj.timeRange
+        : 'all';
+    const color: StatsColorFilter =
+      obj.color === 'all' || obj.color === 'white' || obj.color === 'black' ? obj.color : 'all';
+    const timeControl: StatsTimeControlFilter =
+      obj.timeControl === 'all' ||
+      obj.timeControl === 'bullet' ||
+      obj.timeControl === 'blitz' ||
+      obj.timeControl === 'rapid' ||
+      obj.timeControl === 'classical'
+        ? obj.timeControl
+        : 'all';
+
+    const player =
+      obj.player === null
+        ? null
+        : typeof obj.player === 'string'
+          ? obj.player
+          : savedPlayer.primaryPlayer;
+    const aliases = Array.isArray(obj.aliases)
+      ? obj.aliases.filter((a): a is string => typeof a === 'string')
+      : savedPlayer.playerAliases;
+
+    const filter: StatsFilter = { player, aliases, timeRange, color, timeControl };
+    if (!db) {
+      return computePlayerStats([], [], filter);
+    }
+
+    const library = db.listLibraryGames();
+    const reviewed = db.getReviewedGamesForStats();
+    return computePlayerStats(library, reviewed, filter);
+  });
+
   ipcMain.handle(IPC_CHANNELS.IMPORT_PGN_OR_FEN, (_event, rawText: unknown): ImportResult => {
-    if (typeof rawText !== 'string' || rawText.length > MAX_PGN_LENGTH) {
-      return { ok: false, kind: 'pgn', inserted: 0, updated: 0, games: [], error: 'Invalid PGN/FEN input.' };
+    if (typeof rawText !== 'string' || rawText.length > 5_000_000) {
+      return {
+        ok: false,
+        kind: 'pgn',
+        inserted: 0,
+        updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
+        games: [],
+        error: 'Invalid PGN/FEN input.'
+      };
     }
     if (!appDb) {
-      return { ok: false, kind: 'pgn', inserted: 0, updated: 0, games: [], error: 'Database not initialized.' };
+      return {
+        ok: false,
+        kind: 'pgn',
+        inserted: 0,
+        updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
+        games: [],
+        error: 'Database not initialized.'
+      };
     }
 
     try {
-      const parsed = parsePgnOrFenPaste(rawText);
+      const parsed = parsePgnOrFenBulk(rawText);
       if (parsed.kind === 'fen') {
         return {
           ok: true,
           kind: 'fen',
           inserted: 0,
           updated: 0,
+          importedCount: 0,
+          skippedDuplicateCount: 0,
+          failedCount: 0,
+          importedGameIds: [],
           games: [],
           fen: parsed.fen,
           error: null
         };
       }
-      const res = appDb.importGames([parsed.game]);
+      const res = appDb.importGames(parsed.games);
+      if (res.importedGameIds.length > 0) {
+        autoReviewQueue?.enqueue(res.importedGameIds);
+      }
       return {
         ok: true,
         kind: 'pgn',
         inserted: res.inserted,
         updated: res.updated,
+        importedCount: res.importedCount,
+        skippedDuplicateCount: res.skippedDuplicateCount,
+        failedCount: parsed.failedCount + res.failedCount,
+        importedGameIds: res.importedGameIds,
         games: res.games,
         error: null
       };
@@ -509,6 +704,10 @@ function registerIpcHandlers(): void {
         kind: 'pgn',
         inserted: 0,
         updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 1,
+        importedGameIds: [],
         games: [],
         error: err instanceof Error ? err.message : 'Failed to parse PGN/FEN.'
       };
@@ -517,28 +716,79 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.IMPORT_CHESS_COM, async (_event, rawParams: unknown): Promise<ImportResult> => {
     if (!rawParams || typeof rawParams !== 'object') {
-      return { ok: false, kind: 'chesscom', inserted: 0, updated: 0, games: [], error: 'Invalid request.' };
+      return {
+        ok: false,
+        kind: 'chesscom',
+        inserted: 0,
+        updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
+        games: [],
+        error: 'Invalid request.'
+      };
     }
     const obj = rawParams as Record<string, unknown>;
     const username = typeof obj.username === 'string' ? obj.username.trim() : '';
     const limit = typeof obj.limit === 'number' && Number.isFinite(obj.limit) ? obj.limit : 15;
     if (!username || !importClient || !appDb) {
-      return { ok: false, kind: 'chesscom', inserted: 0, updated: 0, games: [], error: 'Username is required.' };
+      return {
+        ok: false,
+        kind: 'chesscom',
+        inserted: 0,
+        updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
+        games: [],
+        error: 'Username is required.'
+      };
     }
 
     try {
       const parsedGames = await fetchChessComGames(importClient, username, limit);
       if (parsedGames.length === 0) {
-        return { ok: false, kind: 'chesscom', inserted: 0, updated: 0, games: [], error: `No standard chess games found for "${username}".` };
+        return {
+          ok: false,
+          kind: 'chesscom',
+          inserted: 0,
+          updated: 0,
+          importedCount: 0,
+          skippedDuplicateCount: 0,
+          failedCount: 0,
+          importedGameIds: [],
+          games: [],
+          error: `No standard chess games found for "${username}".`
+        };
       }
       const res = appDb.importGames(parsedGames);
-      return { ok: true, kind: 'chesscom', inserted: res.inserted, updated: res.updated, games: res.games, error: null };
+      if (res.importedGameIds.length > 0) {
+        autoReviewQueue?.enqueue(res.importedGameIds);
+      }
+      return {
+        ok: true,
+        kind: 'chesscom',
+        inserted: res.inserted,
+        updated: res.updated,
+        importedCount: res.importedCount,
+        skippedDuplicateCount: res.skippedDuplicateCount,
+        failedCount: res.failedCount,
+        importedGameIds: res.importedGameIds,
+        games: res.games,
+        error: null
+      };
     } catch (err) {
       return {
         ok: false,
         kind: 'chesscom',
         inserted: 0,
         updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
         games: [],
         error: err instanceof Error ? err.message : 'Chess.com import failed.'
       };
@@ -547,28 +797,79 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.IMPORT_LICHESS, async (_event, rawParams: unknown): Promise<ImportResult> => {
     if (!rawParams || typeof rawParams !== 'object') {
-      return { ok: false, kind: 'lichess', inserted: 0, updated: 0, games: [], error: 'Invalid request.' };
+      return {
+        ok: false,
+        kind: 'lichess',
+        inserted: 0,
+        updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
+        games: [],
+        error: 'Invalid request.'
+      };
     }
     const obj = rawParams as Record<string, unknown>;
     const username = typeof obj.username === 'string' ? obj.username.trim() : '';
     const limit = typeof obj.limit === 'number' && Number.isFinite(obj.limit) ? obj.limit : 15;
     if (!username || !importClient || !appDb) {
-      return { ok: false, kind: 'lichess', inserted: 0, updated: 0, games: [], error: 'Username is required.' };
+      return {
+        ok: false,
+        kind: 'lichess',
+        inserted: 0,
+        updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
+        games: [],
+        error: 'Username is required.'
+      };
     }
 
     try {
       const parsedGames = await fetchLichessGames(importClient, username, limit);
       if (parsedGames.length === 0) {
-        return { ok: false, kind: 'lichess', inserted: 0, updated: 0, games: [], error: `No standard chess games found for "${username}".` };
+        return {
+          ok: false,
+          kind: 'lichess',
+          inserted: 0,
+          updated: 0,
+          importedCount: 0,
+          skippedDuplicateCount: 0,
+          failedCount: 0,
+          importedGameIds: [],
+          games: [],
+          error: `No standard chess games found for "${username}".`
+        };
       }
       const res = appDb.importGames(parsedGames);
-      return { ok: true, kind: 'lichess', inserted: res.inserted, updated: res.updated, games: res.games, error: null };
+      if (res.importedGameIds.length > 0) {
+        autoReviewQueue?.enqueue(res.importedGameIds);
+      }
+      return {
+        ok: true,
+        kind: 'lichess',
+        inserted: res.inserted,
+        updated: res.updated,
+        importedCount: res.importedCount,
+        skippedDuplicateCount: res.skippedDuplicateCount,
+        failedCount: res.failedCount,
+        importedGameIds: res.importedGameIds,
+        games: res.games,
+        error: null
+      };
     } catch (err) {
       return {
         ok: false,
         kind: 'lichess',
         inserted: 0,
         updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
         games: [],
         error: err instanceof Error ? err.message : 'Lichess import failed.'
       };
@@ -593,6 +894,7 @@ function registerIpcHandlers(): void {
     if (typeof rawId !== 'number' || !Number.isSafeInteger(rawId) || rawId < 1) {
       return false;
     }
+    autoReviewQueue?.removeGame(rawId);
     return appDb ? appDb.deleteGame(rawId) : false;
   });
 
@@ -604,8 +906,7 @@ function registerIpcHandlers(): void {
           threads: defThreads,
           hashMb: 128,
           reviewPreset: 'fast',
-          boardTheme: 'slate_blue',
-          pieceStyle: 'classic'
+          ...DEFAULT_APPEARANCE_SETTINGS
         };
   });
 
@@ -617,8 +918,7 @@ function registerIpcHandlers(): void {
           threads: defThreads,
           hashMb: 128,
           reviewPreset: 'fast' as ReviewPreset,
-          boardTheme: 'slate_blue' as BoardThemeId,
-          pieceStyle: 'classic' as PieceStyleId
+          ...DEFAULT_APPEARANCE_SETTINGS
         };
 
     if (!rawNext || typeof rawNext !== 'object') {
@@ -643,27 +943,25 @@ function registerIpcHandlers(): void {
         ? obj.reviewPreset
         : current.reviewPreset;
 
-    const boardTheme: BoardThemeId =
-      obj.boardTheme === 'tournament_green' ||
-      obj.boardTheme === 'walnut' ||
-      obj.boardTheme === 'slate_blue' ||
-      obj.boardTheme === 'midnight'
-        ? obj.boardTheme
-        : current.boardTheme;
+    const boardTheme: BoardThemeId = isBoardThemeId(obj.boardTheme)
+      ? obj.boardTheme
+      : current.boardTheme;
 
-    const pieceStyle: PieceStyleId =
-      obj.pieceStyle === 'classic' ||
-      obj.pieceStyle === 'tactical_cyan' ||
-      obj.pieceStyle === 'high_contrast'
-        ? obj.pieceStyle
-        : current.pieceStyle;
+    const pieceStyle: PieceStyleId = isPieceStyleId(obj.pieceStyle)
+      ? obj.pieceStyle
+      : current.pieceStyle;
+
+    const appTheme: AppThemeId = isAppThemeId(obj.appTheme)
+      ? obj.appTheme
+      : current.appTheme;
 
     const nextSettings: AppSettings = {
       threads,
       hashMb,
       reviewPreset,
       boardTheme,
-      pieceStyle
+      pieceStyle,
+      appTheme
     };
 
     appDb?.saveAppSettings(nextSettings);
@@ -717,6 +1015,7 @@ function registerIpcHandlers(): void {
         };
       }
 
+      autoReviewQueue?.beginUserYield();
       liveController?.pause();
       try {
         const [scored] = await reviewPool.runReview({
@@ -757,6 +1056,7 @@ function registerIpcHandlers(): void {
         });
       } finally {
         liveController?.resume();
+        autoReviewQueue?.endUserYield();
       }
     }
   );
@@ -845,6 +1145,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  autoReviewQueue?.dispose();
   reviewPool?.cancel();
   liveController?.dispose();
   appDb?.close();

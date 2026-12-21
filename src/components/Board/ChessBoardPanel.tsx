@@ -23,16 +23,21 @@ import {
 } from '../../../shared/boardSync';
 import {
   BOARD_THEMES,
-  MOVE_CLASS_META,
   type AnalysisSnapshot,
   type BoardThemeId,
-  type MoveClass,
   type MoveNode,
   type PieceStyleId
 } from '../../../shared/types';
 import { EvalBar } from './EvalBar';
 import { MoveBadge } from './MoveBadge';
 import { PromotionModal, type PromotionPiece } from './PromotionModal';
+import { CUSTOM_PIECE_SETS } from '../../assets/pieceSets';
+
+function isLightSquare(square: string): boolean {
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number.parseInt(square[1] ?? '1', 10) - 1;
+  return (file + rank) % 2 === 1;
+}
 
 interface PendingPromotion {
   from: string;
@@ -74,16 +79,6 @@ interface ChessBoardPanelProps {
   onGoEnd: () => void;
   onResetBoard: () => void;
 }
-
-const HALO_CLASSES = new Set<MoveClass>([
-  'tricky',
-  'brilliant',
-  'great',
-  'miss',
-  'blunder',
-  'mistake',
-  'inaccuracy'
-]);
 
 export function ChessBoardPanel({
   boardSize,
@@ -167,10 +162,6 @@ export function ChessBoardPanel({
     () => (preview || drillOverlay ? null : computeDestinationBadge(currentNode)),
     [currentNode, drillOverlay, preview]
   );
-  const haloColor =
-    destinationBadge && HALO_CLASSES.has(destinationBadge.classification)
-      ? MOVE_CLASS_META[destinationBadge.classification].bgColor
-      : null;
   const lastMoveSquares = useMemo(
     () => (preview ? preview.lastMove : drillOverlay ? null : computeLastMoveSquares(currentNode)),
     [currentNode, drillOverlay, preview]
@@ -228,15 +219,22 @@ export function ChessBoardPanel({
     [chess, legalTargetsByFrom, pendingPromotion, selectedSquare, tryMoveOrPromptPromotion]
   );
 
+  const themeColors = BOARD_THEMES[boardTheme];
+  const customPieces = CUSTOM_PIECE_SETS[pieceStyle];
+
   const squareStyles = useMemo(() => {
     const styles: Record<string, CSSProperties> = {};
 
     if (lastMoveSquares) {
       styles[lastMoveSquares.from] = {
-        backgroundColor: 'rgba(0, 240, 255, 0.16)'
+        backgroundColor: isLightSquare(lastMoveSquares.from)
+          ? themeColors.lastMoveLight
+          : themeColors.lastMoveDark
       };
       styles[lastMoveSquares.to] = {
-        backgroundColor: 'rgba(0, 240, 255, 0.24)'
+        backgroundColor: isLightSquare(lastMoveSquares.to)
+          ? themeColors.lastMoveLight
+          : themeColors.lastMoveDark
       };
     }
 
@@ -278,13 +276,12 @@ export function ChessBoardPanel({
     }
 
     return styles;
-  }, [chess, drillOverlay?.hintSquare, lastMoveSquares, legalTargetsByFrom, selectedSquare]);
+  }, [chess, drillOverlay?.hintSquare, lastMoveSquares, legalTargetsByFrom, selectedSquare, themeColors.lastMoveDark, themeColors.lastMoveLight]);
 
   const squareRenderer = useCallback<NonNullable<ChessboardOptions['squareRenderer']>>(
     ({ square, children }) => {
       const style = squareStyles[square];
       const hasBadge = destinationBadge?.square === square;
-      const hasHalo = hasBadge && haloColor !== null;
       return (
         <div
           data-square-id={square}
@@ -295,29 +292,19 @@ export function ChessBoardPanel({
             ...style
           }}
         >
-          {hasHalo && haloColor ? (
-            <span
-              data-testid={`square-halo-${destinationBadge.classification}`}
-              data-halo-square={square}
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-[8%] z-0 rounded-full"
-              style={{
-                background: `radial-gradient(circle, color-mix(in srgb, ${haloColor} 68%, transparent) 0%, color-mix(in srgb, ${haloColor} 38%, transparent) 52%, transparent 78%)`,
-                filter: `drop-shadow(0 0 7px color-mix(in srgb, ${haloColor} 78%, transparent))`
-              }}
-            />
-          ) : null}
           <div className="relative z-[1] h-full w-full">{children}</div>
           {hasBadge && destinationBadge ? (
-            <MoveBadge classification={destinationBadge.classification} />
+            <MoveBadge
+              key={`${square}-${destinationBadge.classification}`}
+              classification={destinationBadge.classification}
+            />
           ) : null}
         </div>
       );
     },
-    [destinationBadge, haloColor, squareStyles]
+    [destinationBadge, squareStyles]
   );
 
-  const themeColors = BOARD_THEMES[boardTheme];
   const pieceFilterClass =
     pieceStyle === 'tactical_cyan'
       ? '[&_svg]:drop-shadow-[0_0_4px_rgba(0,240,255,0.45)]'
@@ -352,6 +339,7 @@ export function ChessBoardPanel({
       id: 'tactical-board',
       position: displayFen,
       boardOrientation: orientation,
+      pieces: customPieces,
       showNotation: true,
       animationDurationInMs: 160,
       showAnimations: true,
@@ -375,12 +363,12 @@ export function ChessBoardPanel({
         boxShadow: 'inset 0 0 0 3px rgba(0, 240, 255, 0.85)'
       },
       lightSquareNotationStyle: {
-        color: themeColors.lightNotation,
+        color: themeColors.coordLight,
         fontWeight: 700,
         fontSize: 'calc(10px * var(--ui-scale))'
       },
       darkSquareNotationStyle: {
-        color: themeColors.darkNotation,
+        color: themeColors.coordDark,
         fontWeight: 700,
         fontSize: 'calc(10px * var(--ui-scale))'
       },
@@ -389,6 +377,7 @@ export function ChessBoardPanel({
     }),
     [
       boardArrows,
+      customPieces,
       displayFen,
       handlePieceDrop,
       handleSquareClick,
@@ -438,12 +427,14 @@ export function ChessBoardPanel({
         <span className="pointer-events-none absolute right-1.5 bottom-1.5 h-3 w-3 rounded-br border-r-2 border-b-2 border-cyan-400" />
 
         {/* Metallic side arm indicators */}
-        <div className="mb-2 flex items-center justify-center px-1 text-[10px] font-semibold tracking-widest text-cyan-300/80 uppercase">
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#00f0ff]" />
-            <span>{preview ? `PREVIEW // ${preview.label}` : 'TACTICAL GRID // FLAT-2D'}</span>
+        {preview && (
+          <div className="mb-2 flex items-center justify-center px-1 text-[10px] font-semibold tracking-widest text-cyan-300/80 uppercase">
+            <div className="flex items-center gap-2">
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#00f0ff]" />
+              <span>PREVIEW // {preview.label}</span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* EvalBar + Flat 2D Chessboard */}
         <div className="flex w-fit min-w-0 items-stretch justify-start gap-1.5">
@@ -459,6 +450,7 @@ export function ChessBoardPanel({
             {pendingPromotion && (
               <PromotionModal
                 color={pendingPromotion.color}
+                pieceStyle={pieceStyle}
                 onSelect={handleSelectPromotion}
                 onCancel={() => setPendingPromotion(null)}
               />
@@ -466,23 +458,10 @@ export function ChessBoardPanel({
           </div>
         </div>
 
-        {/* Arrow legend */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 px-1 text-[11px] text-zinc-400">
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              Best
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-sky-400" />
-              Played
-            </span>
-          </div>
-        </div>
       </div>
 
       {/* Tactical Transport Bar */}
-      <div className="flex w-full flex-wrap items-center justify-center gap-2 rounded-xl border border-cyan-400/25 bg-[#0b1222]/85 px-2 py-2 backdrop-blur-md">
+      <div className="flex w-full flex-wrap items-center justify-center gap-3 rounded-xl border border-cyan-400/25 bg-[#0b1222]/85 px-2 py-2 backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-center gap-1.5">
           <button
             type="button"
@@ -600,6 +579,17 @@ export function ChessBoardPanel({
             <RotateCcw className="h-4 w-4 shrink-0" />
             Reset
           </button>
+        </div>
+
+        <div role="group" aria-label="Board arrow legend" className="flex flex-col gap-2">
+          <span className="inline-flex min-w-[56px] items-center gap-1.5 border border-sky-400/40 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+            Best
+          </span>
+          <span className="inline-flex min-w-[56px] items-center gap-1.5 border border-emerald-400/40 bg-emerald-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+            Played
+          </span>
         </div>
       </div>
     </div>

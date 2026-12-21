@@ -104,7 +104,8 @@ export async function fetchLichessGames(
       result: resolveResult(parsed),
       eco,
       opening,
-      playedAt
+      playedAt,
+      sourceGameUrl: `https://lichess.org/${parsed.id}`
     });
   }
 

@@ -1,17 +1,21 @@
 import type {
   AnalysisSnapshot,
   AppSettings,
+  AutoReviewQueueStatus,
   DbStatus,
   DiagnosticsState,
   GameRecord,
   ImportResult,
   LibraryGameItem,
   MoveClass,
+  PlayerSettings,
+  PlayerStatsSnapshot,
   ReviewPreset,
   ReviewProgressEvent,
   SavedReviewListItem,
   SavedReviewRecord,
   Score,
+  StatsFilter,
   TerminalState
 } from './types';
 
@@ -30,6 +34,13 @@ export const IPC_CHANNELS = {
   REVIEW_LOAD: 'review:load',
   REVIEW_ON_PROGRESS: 'review:onProgress',
   REVIEW_ON_COMPLETE: 'review:onComplete',
+  AUTO_REVIEW_GET_STATUS: 'autoReview:getStatus',
+  AUTO_REVIEW_SET_PAUSED: 'autoReview:setPaused',
+  AUTO_REVIEW_RETRY_FAILED: 'autoReview:retryFailed',
+  AUTO_REVIEW_ON_STATUS: 'autoReview:onStatus',
+  PLAYER_SETTINGS_GET: 'playerSettings:get',
+  PLAYER_SETTINGS_UPDATE: 'playerSettings:update',
+  STATS_GET_SNAPSHOT: 'stats:getSnapshot',
   IMPORT_PGN_OR_FEN: 'import:pgnOrFen',
   IMPORT_CHESS_COM: 'import:chessCom',
   IMPORT_LICHESS: 'import:lichess',
@@ -57,6 +68,7 @@ export interface StartReviewRequest {
   reviewRequestId: number;
   pgn: string;
   preset: ReviewPreset;
+  gameId?: number;
   source?: string;
   sourceId?: string;
 }
@@ -102,6 +114,13 @@ export interface ChessReviewApi {
   loadReview: (reviewId: number) => Promise<SavedReviewRecord | null>;
   onReviewProgress: (listener: (event: ReviewProgressEvent) => void) => () => void;
   onReviewComplete: (listener: (review: SavedReviewRecord) => void) => () => void;
+  getAutoReviewStatus: () => Promise<AutoReviewQueueStatus>;
+  setAutoReviewPaused: (paused: boolean) => Promise<AutoReviewQueueStatus>;
+  retryFailedAutoReviews: () => Promise<AutoReviewQueueStatus>;
+  onAutoReviewStatus: (listener: (status: AutoReviewQueueStatus) => void) => () => void;
+  getPlayerSettings: () => Promise<PlayerSettings>;
+  updatePlayerSettings: (next: PlayerSettings) => Promise<PlayerSettings>;
+  getPlayerStats: (filter: StatsFilter) => Promise<PlayerStatsSnapshot>;
   importPgnOrFen: (rawText: string) => Promise<ImportResult>;
   importChessCom: (params: { username: string; limit?: number }) => Promise<ImportResult>;
   importLichess: (params: { username: string; limit?: number }) => Promise<ImportResult>;

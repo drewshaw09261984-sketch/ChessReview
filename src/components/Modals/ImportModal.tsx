@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { AlertTriangle, CheckCircle2, FileText, Globe, Loader2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Globe, Loader2, Upload, X } from 'lucide-react';
 import type { ImportResult } from '../../../shared/types';
 import { SAMPLE_FOOLS_MATE_PGN, SAMPLE_OPERA_PGN } from '../Review/ReviewSummary';
 
@@ -20,6 +20,20 @@ export function ImportModal({ onClose, onImportComplete }: ImportModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFileUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setStatusNote(null);
+    try {
+      const content = await file.text();
+      setPasteText(content);
+      setStatusNote(`Loaded "${file.name}" (${content.length.toLocaleString()} chars). Click Import to add games.`);
+    } catch {
+      setError(`Unable to read "${file.name}".`);
+    }
+  };
 
   const handlePasteSubmit = async () => {
     setError(null);
@@ -60,7 +74,9 @@ export function ImportModal({ onClose, onImportComplete }: ImportModalProps) {
         setError(res.error ?? 'Import failed.');
         return;
       }
-      setStatusNote(`Imported ${res.inserted} new, ${res.updated} existing.`);
+      setStatusNote(
+        `Imported ${res.importedCount} new${res.skippedDuplicateCount > 0 ? `, skipped ${res.skippedDuplicateCount} duplicate${res.skippedDuplicateCount === 1 ? '' : 's'}` : ''}.`
+      );
       onImportComplete(res);
       onClose();
     } catch (err) {
@@ -152,7 +168,27 @@ export function ImportModal({ onClose, onImportComplete }: ImportModalProps) {
         {tab === 'paste' && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className="text-zinc-400">Samples:</span>
+              <div className="flex items-center gap-2">
+                <span className="text-zinc-400">Samples:</span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pgn,.txt"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleFileUpload(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded border border-cyan-400/35 bg-cyan-500/10 px-2 py-0.5 text-cyan-200 hover:bg-cyan-500/20"
+                >
+                  <Upload className="h-3 w-3" />
+                  Upload .pgn
+                </button>
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"

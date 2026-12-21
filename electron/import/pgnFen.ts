@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { validatePositionInput } from '../../shared/fenValidation';
 import { detectGameOpening } from '../../shared/openings';
 import type { UpsertGameInput } from '../db/database';
+import { extractCanonicalSourceGameUrl, splitMultiGamePgn } from '../db/gameDedup';
 
 export type ParsedPasteResult =
   | {
@@ -12,6 +13,17 @@ export type ParsedPasteResult =
   | {
       kind: 'pgn';
       game: UpsertGameInput;
+    };
+
+export type ParsedBulkPasteResult =
+  | {
+      kind: 'fen';
+      fen: string;
+    }
+  | {
+      kind: 'pgn';
+      games: UpsertGameInput[];
+      failedCount: number;
     };
 
 export function extractOpeningFromPgn(pgn: string): { eco: string; opening: string } {
@@ -80,6 +92,7 @@ export function parsePgnOrFenPaste(rawText: string): ParsedPasteResult {
 
   const { eco, opening } = extractOpeningFromPgn(trimmed);
   const sourceId = createHash('sha256').update(trimmed).digest('hex').slice(0, 24);
+  const sourceGameUrl = extractCanonicalSourceGameUrl(trimmed);
 
   return {
     kind: 'pgn',
@@ -92,7 +105,54 @@ export function parsePgnOrFenPaste(rawText: string): ParsedPasteResult {
       result: headers.Result?.trim() || '*',
       eco,
       opening,
-      playedAt: headers.UTCDate?.trim() || headers.Date?.trim() || ''
+      playedAt: headers.UTCDate?.trim() || headers.Date?.trim() || '',
+      sourceGameUrl
     }
   };
+}
+
+export function parsePgnOrFenBulk(rawText: string): ParsedBulkPasteResult {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error('Paste a valid PGN or FEN string.');
+  }
+
+  // Single-line 6-field FEN check
+  if (!trimmed.includes('\n') && !trimmed.includes('[') && trimmed.split(/\s+/).length === 6) {
+    const single = parsePgnOrFenPaste(trimmed);
+    if (single.kind === 'fen') {
+      return single;
+    }
+  }
+
+  const chunks = splitMultiGamePgn(trimmed);
+  if (chunks.length <= 1) {
+    const single = parsePgnOrFenPaste(trimmed);
+    if (single.kind === 'fen') return single;
+    return { kind: 'pgn', games: [single.game], failedCount: 0 };
+  }
+
+  const games: UpsertGameInput[] = [];
+  let failedCount = 0;
+  let lastError: string | null = null;
+
+  for (const chunk of chunks) {
+    try {
+      const parsed = parsePgnOrFenPaste(chunk);
+      if (parsed.kind === 'pgn') {
+        games.push(parsed.game);
+      } else {
+        failedCount++;
+      }
+    } catch (err) {
+      failedCount++;
+      lastError = err instanceof Error ? err.message : 'Invalid PGN.';
+    }
+  }
+
+  if (games.length === 0) {
+    throw new Error(lastError ?? 'No valid PGN games found in input.');
+  }
+
+  return { kind: 'pgn', games, failedCount };
 }

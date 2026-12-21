@@ -101,7 +101,8 @@ export async function fetchChessComGames(
         result: parseResultFromPgnOrPlayers(g.pgn, g),
         eco,
         opening,
-        playedAt
+        playedAt,
+        sourceGameUrl: typeof g.url === 'string' ? g.url : null
       });
     }
   }

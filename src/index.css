@@ -1,20 +1,111 @@
 @import "tailwindcss";
 
-:root {
+:root,
+:root[data-app-theme="cyan-hud"] {
   color-scheme: dark;
+  --app-bg: #070B12;
+  --app-surface: #0D1522;
+  --app-surface-elevated: #121E30;
+  --app-border: #1E3A5F;
+  --app-accent: #00E5FF;
+  --app-accent-secondary: #38BDF8;
+  --app-accent-glow: rgba(0, 229, 255, 0.25);
+  --app-text: #E6F1FF;
+  --app-text-muted: #7A92B2;
+}
+
+:root[data-app-theme="crimson-tactical"] {
+  --app-bg: #0C080A;
+  --app-surface: #180F13;
+  --app-surface-elevated: #24161D;
+  --app-border: #4A1D29;
+  --app-accent: #FF3B5C;
+  --app-accent-secondary: #F97316;
+  --app-accent-glow: rgba(255, 59, 92, 0.25);
+  --app-text: #FCEBEF;
+  --app-text-muted: #A17A85;
+}
+
+:root[data-app-theme="emerald-matrix"] {
+  --app-bg: #060E0B;
+  --app-surface: #0C1A14;
+  --app-surface-elevated: #12261D;
+  --app-border: #1B4332;
+  --app-accent: #10B981;
+  --app-accent-secondary: #34D399;
+  --app-accent-glow: rgba(16, 185, 129, 0.25);
+  --app-text: #E6FAF2;
+  --app-text-muted: #6F9E8B;
+}
+
+:root[data-app-theme="royal-amethyst"] {
+  --app-bg: #090712;
+  --app-surface: #130E24;
+  --app-surface-elevated: #1D1536;
+  --app-border: #3B2866;
+  --app-accent: #A855F7;
+  --app-accent-secondary: #E879F9;
+  --app-accent-glow: rgba(168, 85, 247, 0.25);
+  --app-text: #F3ECFF;
+  --app-text-muted: #917FB0;
+}
+
+:root[data-app-theme="amber-brass"] {
+  --app-bg: #0D0A07;
+  --app-surface: #19140E;
+  --app-surface-elevated: #241C13;
+  --app-border: #4D3A22;
+  --app-accent: #F59E0B;
+  --app-accent-secondary: #FCD34D;
+  --app-accent-glow: rgba(245, 158, 11, 0.25);
+  --app-text: #FDF4E3;
+  --app-text-muted: #A69274;
 }
 
 body {
   margin: 0;
-  background-color: #060911;
+  background-color: var(--app-bg);
   background-image:
-    radial-gradient(circle at 18% 12%, rgba(0, 240, 255, 0.09), transparent 38%),
-    radial-gradient(circle at 84% 82%, rgba(56, 189, 248, 0.06), transparent 40%),
-    linear-gradient(rgba(0, 240, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 240, 255, 0.025) 1px, transparent 1px);
+    radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--app-accent) 11%, transparent), transparent 38%),
+    radial-gradient(circle at 84% 82%, color-mix(in srgb, var(--app-accent-secondary) 8%, transparent), transparent 40%),
+    linear-gradient(color-mix(in srgb, var(--app-accent) 3%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--app-accent) 3%, transparent) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
-  color: #e4e4e7;
+  color: var(--app-text);
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Re-theme UI shell utilities via CSS custom properties while leaving
+   move-classification icons/badges and chessboard squares untouched. */
+:root[data-app-theme]:not([data-app-theme="cyan-hud"]) .app-shell {
+  --color-cyan-100: color-mix(in srgb, var(--app-accent) 35%, #ffffff);
+  --color-cyan-200: color-mix(in srgb, var(--app-accent) 60%, #ffffff);
+  --color-cyan-300: color-mix(in srgb, var(--app-accent) 82%, #ffffff);
+  --color-cyan-400: var(--app-accent);
+  --color-cyan-500: var(--app-accent);
+  --color-sky-200: color-mix(in srgb, var(--app-accent-secondary) 55%, #ffffff);
+  --color-sky-300: color-mix(in srgb, var(--app-accent-secondary) 80%, #ffffff);
+  --color-sky-400: var(--app-accent-secondary);
+}
+
+.app-shell [class*="bg-[#060911]"] {
+  background-color: color-mix(in srgb, var(--app-bg) 90%, transparent);
+}
+.app-shell [class*="bg-[#080d19]"] {
+  background-color: color-mix(in srgb, var(--app-surface) 95%, transparent);
+}
+.app-shell [class*="bg-[#0b1222]"] {
+  background-color: color-mix(in srgb, var(--app-surface) 90%, transparent);
+}
+.app-shell [class*="bg-[#121b2f]"] {
+  background-color: var(--app-surface-elevated);
+}
+.app-shell [class*="border-cyan-400"],
+.app-shell [class*="border-cyan-500"] {
+  border-color: color-mix(in srgb, var(--app-accent) 35%, var(--app-border));
+}
+.app-shell [class*="shadow-[0_0_"] {
+  box-shadow: 0 0 24px var(--app-accent-glow);
 }
 
 #root {
@@ -23,6 +114,7 @@ body {
 }
 
 .app-shell {
+  --corner-cut: clamp(3px, 0.45em, 10px);
   --spacing: calc(0.25rem * var(--ui-scale));
   --text-xs: calc(0.75rem * var(--ui-scale));
   --text-sm: calc(0.875rem * var(--ui-scale));
@@ -32,6 +124,24 @@ body {
   --text-2xl: calc(1.5rem * var(--ui-scale));
   --text-3xl: calc(1.875rem * var(--ui-scale));
   --text-4xl: calc(2.25rem * var(--ui-scale));
+}
+
+.app-shell :is(
+  button,
+  [class~="rounded"],
+  [class*="rounded-"]:not([class*="rounded-full"]):not([class*="rounded-tl"]):not([class*="rounded-tr"]):not([class*="rounded-bl"]):not([class*="rounded-br"])
+) {
+  border-radius: 0 !important;
+  clip-path: polygon(
+    var(--corner-cut) 0,
+    calc(100% - var(--corner-cut)) 0,
+    100% var(--corner-cut),
+    100% calc(100% - var(--corner-cut)),
+    calc(100% - var(--corner-cut)) 100%,
+    var(--corner-cut) 100%,
+    0 calc(100% - var(--corner-cut)),
+    0 var(--corner-cut)
+  );
 }
 
 .app-shell [class~="text-[10px]"] {
@@ -108,17 +218,17 @@ body {
 }
 
 *:focus-visible {
-  outline: 2px solid rgba(0, 240, 255, 0.9);
+  outline: 2px solid color-mix(in srgb, var(--app-accent) 90%, transparent);
   outline-offset: 2px;
 }
 
 ::selection {
-  color: #e6fdff;
-  background: rgba(0, 190, 210, 0.38);
+  color: var(--app-text);
+  background: color-mix(in srgb, var(--app-accent) 35%, transparent);
 }
 
 * {
-  scrollbar-color: rgba(0, 240, 255, 0.28) rgba(6, 9, 17, 0.8);
+  scrollbar-color: color-mix(in srgb, var(--app-accent) 32%, transparent) color-mix(in srgb, var(--app-bg) 85%, transparent);
   scrollbar-width: thin;
 }
 
@@ -134,6 +244,26 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+.move-badge-pop {
+  transform-origin: center;
+  animation: move-badge-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes move-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 

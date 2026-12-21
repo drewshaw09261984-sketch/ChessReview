@@ -12,7 +12,6 @@ interface ReviewSummaryProps {
   reviewProgress: ReviewProgressEvent | null;
   reviewError: string | null;
   activeReview: SavedReviewRecord | null;
-  gamePlayers: { white: string; black: string } | null;
   hasBoardMoves: boolean;
   onReviewBoardMoves: () => void;
   onCancelReview: () => void;
@@ -96,7 +95,6 @@ export function ReviewSummary({
   reviewProgress,
   reviewError,
   activeReview,
-  gamePlayers,
   hasBoardMoves,
   onReviewBoardMoves,
   onCancelReview
@@ -104,8 +102,6 @@ export function ReviewSummary({
   const isRunning = reviewProgress?.status === 'running';
   const summary = activeReview?.summary ?? null;
   const bannerName = summary?.opening || liveOpening.name;
-  const players = activeReview?.game ?? gamePlayers;
-  const playerNames = players ? `${players.white} vs ${players.black}` : null;
 
   return (
     <section
@@ -117,22 +113,11 @@ export function ReviewSummary({
         data-testid="opening-banner"
         className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-cyan-400/20 bg-[#060911]/85 px-2.5 py-2 sm:gap-3 sm:px-4 sm:py-3"
       >
-        <div className="flex min-w-0 flex-col gap-1">
-          {playerNames && (
-            <span
-              data-testid="review-player-names"
-              className="truncate text-xs font-semibold text-zinc-100"
-              title={playerNames}
-            >
-              {playerNames}
-            </span>
-          )}
-          <div className="flex min-w-0 items-center gap-2">
-            <BookOpen className="h-5 w-5 shrink-0 text-amber-300" />
-            <span className="min-w-0 truncate text-base font-semibold text-zinc-100" title={bannerName}>
-              {bannerName}
-            </span>
-          </div>
+        <div className="flex min-w-0 items-center gap-2">
+          <BookOpen className="h-5 w-5 shrink-0 text-amber-300" />
+          <span className="min-w-0 truncate text-base font-semibold text-zinc-100" title={bannerName}>
+            {bannerName}
+          </span>
         </div>
         {isRunning ? (
           <button

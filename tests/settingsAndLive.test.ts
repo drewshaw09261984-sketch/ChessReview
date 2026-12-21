@@ -27,15 +27,17 @@ describe('Settings persistence and live engine reconfiguration', () => {
         hashMb: 128,
         reviewPreset: 'fast',
         boardTheme: 'slate_blue',
-        pieceStyle: 'classic'
+        pieceStyle: 'classic',
+        appTheme: 'cyan-hud'
       });
 
       db1.saveAppSettings({
         threads: 2,
         hashMb: 256,
         reviewPreset: 'deep',
-        boardTheme: 'walnut',
-        pieceStyle: 'tactical_cyan'
+        boardTheme: 'cyberpunk-neon',
+        pieceStyle: 'cyber',
+        appTheme: 'crimson-tactical'
       });
       db1.close();
 
@@ -45,8 +47,9 @@ describe('Settings persistence and live engine reconfiguration', () => {
         threads: 2,
         hashMb: 256,
         reviewPreset: 'deep',
-        boardTheme: 'walnut',
-        pieceStyle: 'tactical_cyan'
+        boardTheme: 'cyberpunk-neon',
+        pieceStyle: 'cyber',
+        appTheme: 'crimson-tactical'
       });
       db2.close();
     } finally {

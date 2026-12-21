@@ -18,7 +18,7 @@ export function EvalBar({ evalState, orientation }: EvalBarProps) {
       data-white-pct={whitePct.toFixed(1)}
       className="relative h-full w-full shrink-0 select-none"
     >
-      <div className="absolute inset-x-0.5 top-7 bottom-7 flex flex-col overflow-hidden rounded-md border border-cyan-400/35 bg-[#090e1a] shadow-[0_0_12px_rgba(0,240,255,0.1)]">
+      <div className="absolute top-7 bottom-7 left-1/4 flex w-1/2 flex-col overflow-hidden rounded-md border border-cyan-400/35 bg-[#090e1a] shadow-[0_0_12px_rgba(0,240,255,0.1)]">
         {orientation === 'white' ? (
           <>
             <div className="flex-1 bg-[#111827]" />

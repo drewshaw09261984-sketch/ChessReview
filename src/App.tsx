@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Chess } from 'chess.js';
-import { Activity, AlertTriangle, BookOpen, Download, LayoutGrid, Library, Pause, Play, Sliders } from 'lucide-react';
+import { Activity, AlertTriangle, BarChart3, BookOpen, Download, LayoutGrid, Library, Pause, Play, Sliders, X } from 'lucide-react';
 import { cycleAlternativeLine, isAnalysisCurrent, type AlternativeLineSelection } from '../shared/boardSync';
 import { generateCoachFeedback, type CoachFeedback } from '../shared/coach';
 import { getBoardShortcut } from './keyboardShortcuts';
@@ -32,6 +32,7 @@ import { extractRetryTargets, getRetryHintDetails } from '../shared/retryDrill';
 import type {
   AnalysisSnapshot,
   AppSettings,
+  AutoReviewQueueStatus,
   DbStatus,
   DiagnosticsState,
   GameRecord,
@@ -43,7 +44,7 @@ import type {
 } from '../shared/types';
 import { soundEngine } from './audio/soundEngine';
 import { ChessBoardPanel } from './components/Board/ChessBoardPanel';
-import { Footer } from './components/Layout/Footer';
+import { AutoReviewIndicator } from './components/Layout/AutoReviewIndicator';
 import { LibrarySidebar } from './components/Layout/LibrarySidebar';
 import { ImportModal } from './components/Modals/ImportModal';
 import { AboutModal } from './components/Modals/AboutModal';
@@ -55,9 +56,10 @@ import { MoveList } from './components/Review/MoveList';
 import { RetryDrillPanel, type ActiveDrillState } from './components/Review/RetryDrillPanel';
 import { ReviewSummary } from './components/Review/ReviewSummary';
 import { TopLinesPanel, type BoardPreviewPayload } from './components/Review/TopLinesPanel';
+import { StatsView } from './components/Stats/StatsView';
 import mainLogo from './assets/main_logo.png';
 
-type ActiveTab = 'board' | 'diagnostics';
+type ActiveTab = 'board' | 'stats' | 'diagnostics';
 
 const STARTPOS_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const MAX_BOARD_SIZE = 960;
@@ -133,12 +135,40 @@ export function App() {
     hashMb: 128,
     reviewPreset: 'fast',
     boardTheme: 'slate_blue',
-    pieceStyle: 'classic'
+    pieceStyle: 'classic',
+    appTheme: 'cyan-hud'
   });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-app-theme', appSettings.appTheme);
+    try {
+      localStorage.setItem('chessin.appTheme', appSettings.appTheme);
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  }, [appSettings.appTheme]);
   const [activeDrill, setActiveDrill] = useState<ActiveDrillState | null>(null);
+  const [autoReviewStatus, setAutoReviewStatus] = useState<AutoReviewQueueStatus | null>(null);
+  const [reviewRevision, setReviewRevision] = useState(0);
+  const [libraryFilterJump, setLibraryFilterJump] = useState('');
+  const [importToast, setImportToast] = useState<string | null>(null);
 
   const latestRequestIdRef = useRef(0);
   const nextReviewReqIdRef = useRef(1);
+  const activeGameIdRef = useRef<number | null>(null);
+  const reviewProgressRef = useRef<ReviewProgressEvent | null>(null);
+  const currentPlyRef = useRef(0);
+  useEffect(() => {
+    activeGameIdRef.current = activeGameId;
+  }, [activeGameId]);
+  useEffect(() => {
+    reviewProgressRef.current = reviewProgress;
+  }, [reviewProgress]);
+  useEffect(() => {
+    if (!importToast) return;
+    const t = setTimeout(() => setImportToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [importToast]);
   const stressStaleLinesRef = useRef(0);
   const stressStaleSnapshotsRef = useRef(0);
   const stressTargetIdRef = useRef<number | null>(null);
@@ -177,6 +207,9 @@ export function App() {
     [tree.root, tree.currentId]
   );
   const currentPly = useMemo(() => getPly(tree.root, tree.currentId), [tree.root, tree.currentId]);
+  useEffect(() => {
+    currentPlyRef.current = currentPly;
+  }, [currentPly]);
 
   const liveOpening = useMemo(() => {
     const path = getPathToNode(tree.root, tree.currentId);
@@ -295,12 +328,90 @@ export function App() {
       }
     });
 
-    const unsubReviewComplete = window.chessReview.onReviewComplete((saved) => {
-      setReviewError(null);
-      setAppError(null);
-      applySavedReviewToBoard(saved);
-      void refreshLibrary();
+    const unsubAutoReviewStatus = window.chessReview.onAutoReviewStatus((status) => {
+      setAutoReviewStatus(status);
     });
+
+    const unsubReviewComplete = window.chessReview.onReviewComplete((saved) => {
+      setReviewRevision((r) => r + 1);
+      const isManualCompletion = reviewProgressRef.current?.status === 'running';
+      const isViewingGame = saved.gameId === activeGameIdRef.current;
+
+      if (isManualCompletion || (isViewingGame && currentPlyRef.current === 0)) {
+        setReviewError(null);
+        setAppError(null);
+        applySavedReviewToBoard(saved);
+      } else if (isViewingGame) {
+        // Attach the background review without resetting the move the user is inspecting
+        setActiveReview(saved);
+        setActiveGame(saved.game);
+        setTree((prev) => {
+          let next = prev;
+          let node: typeof prev.root | undefined = next.root;
+          let ply = 0;
+          while (node) {
+            const pos = saved.positions.find((p) => p.ply === ply);
+            if (pos?.classification && node.id !== next.root.id) {
+              next = setNodeClassification(next, node.id, pos.classification);
+            }
+            node = node.children[0];
+            ply++;
+          }
+          return next;
+        });
+      }
+
+      const newLibraryItem: LibraryGameItem = {
+        id: saved.gameId,
+        source: saved.game.source,
+        sourceId: saved.game.sourceId,
+        white: saved.game.white,
+        black: saved.game.black,
+        result: saved.game.result,
+        eco: saved.game.eco,
+        opening: saved.game.opening,
+        playedAt: saved.game.playedAt,
+        latestReviewId: saved.id,
+        whiteAcc: saved.whiteAcc,
+        blackAcc: saved.blackAcc,
+        whiteEloEstimate: saved.summary.white.eloEstimate,
+        blackEloEstimate: saved.summary.black.eloEstimate,
+        reviewStatus: 'complete',
+        reviewDepth: saved.nodes,
+        reviewedAt: saved.createdAt,
+        reviewError: null,
+        sourceGameUrl: saved.game.sourceGameUrl ?? null,
+        timeControl: 'unknown'
+      };
+      setLibraryGames((currentGames) => {
+        const existingIndex = currentGames.findIndex((game) => game.id === saved.gameId);
+        if (existingIndex < 0) return [newLibraryItem, ...currentGames];
+
+        const nextGames = [...currentGames];
+        nextGames[existingIndex] = {
+          ...currentGames[existingIndex]!,
+          eco: currentGames[existingIndex]!.eco || saved.game.eco,
+          opening: currentGames[existingIndex]!.opening || saved.game.opening,
+          latestReviewId: saved.id,
+          whiteAcc: saved.whiteAcc,
+          blackAcc: saved.blackAcc,
+          whiteEloEstimate: saved.summary.white.eloEstimate,
+          blackEloEstimate: saved.summary.black.eloEstimate,
+          reviewStatus: 'complete',
+          reviewDepth: saved.nodes,
+          reviewedAt: saved.createdAt,
+          reviewError: null
+        };
+        return nextGames;
+      });
+    });
+
+    void window.chessReview
+      .getAutoReviewStatus()
+      .then((status) => setAutoReviewStatus(status))
+      .catch(() => {
+        // non-fatal
+      });
 
     void window.chessReview
       .getDiagnosticsState()
@@ -348,8 +459,9 @@ export function App() {
       unsubDiag();
       unsubReviewProgress();
       unsubReviewComplete();
+      unsubAutoReviewStatus();
     };
-  }, [analyzePosition, applySavedReviewToBoard, refreshLibrary]);
+  }, [analyzePosition, applySavedReviewToBoard]);
 
   // Cache live PV1 for the active board FEN so played moves matching PV1 earn a live `best` badge
   useEffect(() => {
@@ -834,7 +946,8 @@ export function App() {
         const ack = await window.chessReview.startReview({
           reviewRequestId: reqId,
           pgn,
-          preset: reviewPreset
+          preset: reviewPreset,
+          gameId: activeGameId ?? undefined
         });
         if (!ack.accepted && ack.error) {
           setReviewError(ack.error);
@@ -846,7 +959,7 @@ export function App() {
         setAppError(message);
       }
     },
-    [reviewPreset]
+    [activeGameId, reviewPreset]
   );
 
   const handleReviewBoardMoves = useCallback(() => {
@@ -922,6 +1035,7 @@ export function App() {
   const handleImportComplete = useCallback(
     (result: ImportResult) => {
       void refreshLibrary();
+      setReviewRevision((r) => r + 1);
       if (result.kind === 'fen' && result.fen) {
         clearPreviews();
         setActiveReview(null);
@@ -933,13 +1047,59 @@ export function App() {
         triggerBoardAnalysis(nextTree);
         return;
       }
-      const firstGame = result.games[0];
-      if (firstGame) {
-        void handleSelectLibraryGame(firstGame.id);
+
+      const parts: string[] = [];
+      parts.push(
+        `Imported ${result.importedCount} ${result.importedCount === 1 ? 'game' : 'games'}`
+      );
+      if (result.skippedDuplicateCount > 0) {
+        parts.push(
+          `Skipped ${result.skippedDuplicateCount} ${result.skippedDuplicateCount === 1 ? 'duplicate' : 'duplicates'}`
+        );
+      }
+      if (result.failedCount > 0) {
+        parts.push(`${result.failedCount} failed`);
+      }
+      setImportToast(parts.join(' • '));
+
+      const firstNewId = result.importedGameIds[0];
+      const targetGame =
+        (firstNewId !== undefined
+          ? result.games.find((g) => g.id === firstNewId)
+          : undefined) ?? result.games[0];
+      if (targetGame && result.importedCount > 0) {
+        void handleSelectLibraryGame(targetGame.id);
       }
     },
     [clearPreviews, handleSelectLibraryGame, refreshLibrary, triggerBoardAnalysis]
   );
+
+  const handleToggleAutoReviewPause = useCallback((paused: boolean) => {
+    void window.chessReview.setAutoReviewPaused(paused).then((status) => {
+      setAutoReviewStatus(status);
+    });
+  }, []);
+
+  const handleRetryFailedAutoReviews = useCallback(() => {
+    void window.chessReview.retryFailedAutoReviews().then((status) => {
+      setAutoReviewStatus(status);
+      void refreshLibrary();
+    });
+  }, [refreshLibrary]);
+
+  const handleOpenGameFromStats = useCallback(
+    (gameId: number) => {
+      setActiveTab('board');
+      void handleSelectLibraryGame(gameId);
+    },
+    [handleSelectLibraryGame]
+  );
+
+  const handleOpenLibraryOpeningFromStats = useCallback((openingQuery: string) => {
+    setLibraryFilterJump(openingQuery);
+    setLibraryOpen(true);
+    setActiveTab('board');
+  }, []);
 
   // Keyboard shortcuts for board navigation; Alt+Up/Down retains variation cycling.
   useEffect(() => {
@@ -1170,12 +1330,12 @@ export function App() {
   return (
     <div className="app-shell flex h-dvh min-h-0 flex-col overflow-hidden text-zinc-100" style={workspaceStyle}>
       {/* Sci-Fi Tactical HUD Top Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-cyan-400/20 bg-[#060911]/90 px-5 py-2.5 backdrop-blur-md">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-cyan-400/20 bg-[#060911]/90 px-5 py-0 backdrop-blur-md">
         <div className="flex items-center gap-3">
           <img
             src={mainLogo}
             alt="Chessin' logo"
-            className="h-20 w-20 shrink-0 object-contain p-2"
+            className="h-12 w-12 shrink-0 object-contain"
           />
         </div>
 
@@ -1211,6 +1371,20 @@ export function App() {
           >
             <Library className="h-3.5 w-3.5" />
             Library
+          </button>
+          <button
+            type="button"
+            data-testid="open-stats-btn"
+            title="View overall player stats"
+            onClick={() => setActiveTab('stats')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              activeTab === 'stats'
+                ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            Stats
           </button>
           <button
             type="button"
@@ -1257,6 +1431,30 @@ export function App() {
         </nav>
       </header>
 
+      <AutoReviewIndicator
+        status={autoReviewStatus}
+        onTogglePause={handleToggleAutoReviewPause}
+        onRetryFailed={handleRetryFailedAutoReviews}
+      />
+
+      {importToast && (
+        <div
+          role="status"
+          data-testid="import-toast"
+          className="fixed right-5 bottom-5 z-50 flex items-center gap-3 border border-cyan-400/50 bg-[#0b1222]/95 px-4 py-2.5 text-xs font-medium text-cyan-100 shadow-[0_0_24px_rgba(0,240,255,0.18)] backdrop-blur-md"
+        >
+          <span>{importToast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss import message"
+            onClick={() => setImportToast(null)}
+            className="text-zinc-400 hover:text-zinc-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {statusBannerMessage && (
         <div
           role="alert"
@@ -1294,6 +1492,8 @@ export function App() {
             isOpen={libraryOpen}
             games={libraryGames}
             activeGameId={activeGameId}
+            externalFilterQuery={libraryFilterJump}
+            onExternalFilterConsumed={() => setLibraryFilterJump('')}
             onClose={() => setLibraryOpen(false)}
             onOpenImport={() => setImportModalOpen(true)}
             onSelectGame={(id) => void handleSelectLibraryGame(id)}
@@ -1368,7 +1568,6 @@ export function App() {
                 reviewProgress={reviewProgress}
                 reviewError={reviewError}
                 activeReview={activeReview}
-                gamePlayers={activeGame}
                 hasBoardMoves={tree.root.children.length > 0}
                 onReviewBoardMoves={handleReviewBoardMoves}
                 onCancelReview={handleCancelReview}
@@ -1398,6 +1597,15 @@ export function App() {
             </div>
           </main>
         </div>
+      ) : activeTab === 'stats' ? (
+        <StatsView
+          autoReviewStatus={autoReviewStatus}
+          reviewRevision={reviewRevision}
+          onOpenImport={() => setImportModalOpen(true)}
+          onOpenGameReview={handleOpenGameFromStats}
+          onOpenLibraryOpening={handleOpenLibraryOpeningFromStats}
+          onRetryFailed={handleRetryFailedAutoReviews}
+        />
       ) : (
         <div className="hud-enter flex-1">
           <DiagnosticsPanel
@@ -1415,14 +1623,6 @@ export function App() {
           />
         </div>
       )}
-
-      <Footer
-        engine={diagnostics.engine}
-        status={diagnostics.status}
-        threads={diagnostics.threads}
-        hashMb={diagnostics.hashMb}
-        onOpenAbout={() => setAboutModalOpen(true)}
-      />
 
       {importModalOpen && (
         <ImportModal

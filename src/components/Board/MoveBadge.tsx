@@ -25,9 +25,19 @@ export function MoveBadge({ classification, size = 'square' }: MoveBadgeProps) {
     <div
       data-testid={`square-badge-${classification}`}
       title={meta.tooltip}
-      className="pointer-events-none absolute top-[4%] right-[4%] z-20 flex aspect-square w-[clamp(14px,40%,40px)] items-center justify-center"
+      className="move-badge-pop pointer-events-none absolute top-[5%] right-[5%] z-20 flex aspect-square w-[clamp(16px,34%,34px)] items-center justify-center overflow-hidden"
+      style={{
+        borderRadius: '4px',
+        backgroundColor: 'rgba(6, 9, 17, 0.86)',
+        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.14)'
+      }}
     >
-      <img src={icon} alt={meta.label} className="h-full w-full object-contain" />
+      <img
+        src={icon}
+        alt={meta.label}
+        className="h-full w-full scale-[1.78] object-contain"
+        draggable={false}
+      />
     </div>
   );
 }

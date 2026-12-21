@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js';
 import type { GamePhase, MoveClass, MoveClassCounts, SideSummary } from './types';
-import { estimateElo } from './elo';
+import { estimateElo, type EloRatings } from './elo';
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -112,10 +112,12 @@ export interface GradedMoveItem {
 export function computeSideSummary(
   whiteWinProbsByPly: readonly number[],
   allMoves: readonly GradedMoveItem[],
-  sideColor: 'w' | 'b'
+  sideColor: 'w' | 'b',
+  ratings?: EloRatings
 ): SideSummary {
   const counts = createEmptyMoveClassCounts();
   const sideEntries: Array<{ plyIndex: number; accuracy: number }> = [];
+  const opponentEntries: Array<{ plyIndex: number; accuracy: number }> = [];
   const phaseBuckets: Record<GamePhase, Array<{ plyIndex: number; accuracy: number }>> = {
     opening: [],
     middlegame: [],
@@ -123,7 +125,10 @@ export function computeSideSummary(
   };
 
   for (const m of allMoves) {
-    if (m.moverColor !== sideColor) continue;
+    if (m.moverColor !== sideColor) {
+      opponentEntries.push({ plyIndex: m.ply, accuracy: m.accuracy });
+      continue;
+    }
     counts[m.classification]++;
     const entry = { plyIndex: m.ply, accuracy: m.accuracy };
     sideEntries.push(entry);
@@ -132,6 +137,10 @@ export function computeSideSummary(
   }
 
   const accuracy = computeGameAccuracy(whiteWinProbsByPly, sideEntries);
+  const opponentAccuracy =
+    opponentEntries.length > 0 ? computeGameAccuracy(whiteWinProbsByPly, opponentEntries) : null;
+  const playerElo = sideColor === 'w' ? ratings?.white : ratings?.black;
+  const opponentElo = sideColor === 'w' ? ratings?.black : ratings?.white;
 
   const phaseAcc = (bucket: ReadonlyArray<{ plyIndex: number; accuracy: number }>): number | null => {
     if (bucket.length === 0) return null;
@@ -140,7 +149,12 @@ export function computeSideSummary(
 
   return {
     accuracy,
-    eloEstimate: estimateElo(accuracy, sideEntries.length),
+    eloEstimate: estimateElo(accuracy, sideEntries.length, {
+      playerElo,
+      opponentElo,
+      totalGameMoves: Math.ceil(allMoves.length / 2),
+      opponentAccuracy
+    }),
     moveCount: sideEntries.length,
     phaseAccuracy: {
       opening: phaseAcc(phaseBuckets.opening),

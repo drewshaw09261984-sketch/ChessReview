@@ -15,8 +15,42 @@ afterEach(() => {
   }
 });
 
+function makeReviewPositions(): PositionAnalysisRecord[] {
+  const chess = new Chess();
+  const positions: PositionAnalysisRecord[] = [
+    {
+      ply: 0,
+      fen: chess.fen(),
+      moveUci: null,
+      bestScore: { cp: 0 },
+      bestPv: [],
+      secondScore: { cp: 0 }
+    }
+  ];
+  const moves = [
+    'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7',
+    'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O', 'h3', 'Nb8', 'd4', 'Nbd7'
+  ];
+
+  for (const san of moves) {
+    const move = chess.move(san);
+    const moveUci = `${move.from}${move.to}${move.promotion ?? ''}`;
+    positions[positions.length - 1]!.bestPv = [moveUci];
+    positions.push({
+      ply: positions.length,
+      fen: chess.fen(),
+      moveUci,
+      bestScore: { cp: 0 },
+      bestPv: [],
+      secondScore: { cp: 0 }
+    });
+  }
+
+  return positions;
+}
+
 describe('AppDatabase migrations, persistence across restart, and re-grading', () => {
-  it('migrates via PRAGMA user_version = 1 with WAL + foreign keys and survives restart', () => {
+  it('migrates via PRAGMA user_version = 2 with WAL + foreign keys and survives restart', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crp-appdb-'));
     tempDirs.push(dir);
 
@@ -37,7 +71,7 @@ describe('AppDatabase migrations, persistence across restart, and re-grading', (
     const health = db1.runHealthCheck();
     expect(health.ok).toBe(true);
     expect(health.journalMode).toBe('wal');
-    expect(health.userVersion).toBe(1);
+    expect(health.userVersion).toBe(2);
 
     const saved = db1.saveReview({
       game: {
@@ -63,7 +97,7 @@ describe('AppDatabase migrations, persistence across restart, and re-grading', (
 
     // Reopen fresh instance (simulates app restart)
     const db2 = new AppDatabase(dir);
-    expect(db2.getUserVersion()).toBe(1);
+    expect(db2.getUserVersion()).toBe(2);
     const list = db2.listReviews();
     expect(list).toHaveLength(1);
     expect(list[0]?.id).toBe(saved.id);
@@ -97,5 +131,135 @@ describe('AppDatabase migrations, persistence across restart, and re-grading', (
     expect(db2.listReviews()).toHaveLength(0);
     expect(db2.getReviewById(saved.id)).toBeNull();
     db2.close();
+  });
+
+  it('saves a review to an existing game without changing metadata or library order', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crp-existing-review-'));
+    tempDirs.push(dir);
+
+    const db = new AppDatabase(dir);
+    try {
+      const original = db.upsertGame({
+        source: 'CHESSCOM',
+        sourceId: 'original-123',
+        pgn: '[WhiteElo "1800"]\n[BlackElo "1600"]\n\n1. e4 e5',
+        white: 'Original White',
+        black: 'Original Black',
+        result: '1-0',
+        eco: 'B10',
+        opening: 'Original opening',
+        playedAt: '2026-11-03'
+      });
+      const other = db.upsertGame({
+        source: 'lichess',
+        sourceId: 'other-456',
+        pgn: 'another game pgn',
+        white: 'Other White',
+        black: 'Other Black',
+        result: '0-1',
+        eco: 'C20',
+        opening: 'Other opening',
+        playedAt: '2026-11-04'
+      });
+      const orderBeforeReview = db.listLibraryGames().map((game) => game.id);
+
+      const saved = db.saveReview({
+        gameId: original.id,
+        game: {
+          source: 'paste',
+          sourceId: 'should-not-be-inserted',
+          pgn: 'review-generated pgn',
+          white: 'Changed White',
+          black: 'Changed Black',
+          result: '*',
+          eco: '',
+          opening: '',
+          playedAt: ''
+        },
+        engine: 'Stockfish 19',
+        nodes: 250_000,
+        positions: makeReviewPositions()
+      });
+
+      expect(saved.game).toMatchObject({
+        id: original.id,
+        source: 'CHESSCOM',
+        sourceId: 'original-123',
+        pgn: '[WhiteElo "1800"]\n[BlackElo "1600"]\n\n1. e4 e5',
+        white: 'Original White',
+        black: 'Original Black',
+        result: '1-0',
+        eco: 'B10',
+        opening: 'Original opening',
+        playedAt: '2026-11-03'
+      });
+      expect(saved.positions).toHaveLength(21);
+      expect(saved.summary.white.eloEstimate).toBe(2205);
+      expect(saved.summary.black.eloEstimate).toBe(2095);
+
+      const reviewedGames = db.listLibraryGames();
+      expect(reviewedGames).toHaveLength(2);
+      expect(reviewedGames.map((game) => game.id)).toEqual(orderBeforeReview);
+      expect(reviewedGames[1]).toMatchObject({
+        id: original.id,
+        source: 'CHESSCOM',
+        result: '1-0',
+        playedAt: '2026-11-03',
+        latestReviewId: saved.id,
+        whiteAcc: saved.whiteAcc,
+        blackAcc: saved.blackAcc,
+        whiteEloEstimate: 2205,
+        blackEloEstimate: 2095
+      });
+      expect(reviewedGames[1]?.whiteEloEstimate).not.toBeNull();
+      expect(reviewedGames[1]?.blackEloEstimate).not.toBeNull();
+      expect(db.regradeReview(saved.id)?.summary.white.eloEstimate).toBe(2205);
+
+      expect(() =>
+        db.saveReview({
+          gameId: original.id + 999,
+          game: {
+            source: 'paste',
+            sourceId: 'invalid-game-id',
+            pgn: 'invalid game',
+            white: 'White',
+            black: 'Black',
+            result: '*',
+            eco: '',
+            opening: '',
+            playedAt: ''
+          },
+          engine: 'Stockfish 19',
+          nodes: 250_000,
+          positions: makeReviewPositions()
+        })
+      ).toThrow(`Cannot save review: game ${original.id + 999} was not found.`);
+      expect(db.listLibraryGames()).toHaveLength(2);
+
+      const pasted = db.saveReview({
+        game: {
+          source: 'paste',
+          sourceId: 'fresh-paste-789',
+          pgn: '1. e4 e5',
+          white: 'New White',
+          black: 'New Black',
+          result: '*',
+          eco: '',
+          opening: '',
+          playedAt: ''
+        },
+        engine: 'Stockfish 19',
+        nodes: 250_000,
+        positions: makeReviewPositions()
+      });
+      expect(pasted.game.source).toBe('paste');
+      expect(db.listLibraryGames().map((game) => game.id)).toEqual([
+        pasted.gameId,
+        ...orderBeforeReview
+      ]);
+      expect(db.listLibraryGames()).toHaveLength(3);
+    } finally {
+      db.close();
+    }
   });
 });

@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
-import { ChevronLeft, Library, Minus, Plus, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, Library, Loader2, Minus, Plus, Search } from 'lucide-react';
 import type { LibraryGameItem } from '../../../shared/types';
 
 interface LibrarySidebarProps {
   isOpen: boolean;
   games: readonly LibraryGameItem[];
   activeGameId: number | null;
+  externalFilterQuery?: string;
+  onExternalFilterConsumed?: () => void;
   onClose: () => void;
   onOpenImport: () => void;
   onSelectGame: (gameId: number) => void;
@@ -33,6 +35,8 @@ export function LibrarySidebar({
   isOpen,
   games,
   activeGameId,
+  externalFilterQuery,
+  onExternalFilterConsumed,
   onClose,
   onOpenImport,
   onSelectGame,
@@ -40,6 +44,13 @@ export function LibrarySidebar({
   deleteDisabled = false
 }: LibrarySidebarProps) {
   const [filterQuery, setFilterQuery] = useState('');
+
+  useEffect(() => {
+    if (externalFilterQuery !== undefined && externalFilterQuery !== '') {
+      setFilterQuery(externalFilterQuery);
+      onExternalFilterConsumed?.();
+    }
+  }, [externalFilterQuery, onExternalFilterConsumed]);
 
   const filtered = useMemo(() => filterLibraryGames(games, filterQuery), [games, filterQuery]);
 
@@ -50,7 +61,7 @@ export function LibrarySidebar({
       data-testid="library-sidebar"
       className="absolute inset-y-0 left-0 z-30 flex min-w-0 shrink-0 flex-col border-r border-cyan-400/20 bg-[#080d19]/95 p-3 backdrop-blur-md min-[1080px]:relative min-[1080px]:z-auto"
     >
-      <div className="relative mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-cyan-400/15 pb-2">
+      <div className="relative mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-cyan-400/15 pb-2">
         <span className="col-start-2 inline-flex items-center gap-2 text-xs font-bold tracking-wider text-cyan-200 uppercase">
           <Library className="h-4 w-4 text-cyan-300" />
           Library ({games.length})
@@ -128,7 +139,7 @@ export function LibrarySidebar({
                     {item.opening || 'Unclassified Opening'}
                   </div>
 
-                  {item.whiteAcc !== null && item.blackAcc !== null && (
+                  {item.whiteAcc !== null && item.blackAcc !== null ? (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
                       <span className="rounded border border-cyan-400/30 bg-[#060911] px-1.5 py-0.5 font-mono text-cyan-200">
                         W {item.whiteAcc.toFixed(1)}%
@@ -139,6 +150,17 @@ export function LibrarySidebar({
                         {item.blackEloEstimate !== null ? ` (${item.blackEloEstimate})` : ''}
                       </span>
                     </div>
+                  ) : item.reviewStatus === 'reviewing' ? (
+                    <div className="mt-2 inline-flex items-center gap-1 text-[10px] text-cyan-300">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Analyzing…
+                    </div>
+                  ) : item.reviewStatus === 'error' ? (
+                    <div className="mt-2 text-[10px] text-rose-300" title={item.reviewError ?? undefined}>
+                      Review failed
+                    </div>
+                  ) : (
+                    <div className="mt-2 text-[10px] text-zinc-500">Queued for review</div>
                   )}
                 </button>
                 <button

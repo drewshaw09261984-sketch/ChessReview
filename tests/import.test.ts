@@ -188,7 +188,13 @@ describe('Phase 5: PGN/FEN paste, Chess.com, Lichess, rate limiting, and library
         whiteAcc: 92.4,
         blackAcc: 88.1,
         whiteEloEstimate: 2294,
-        blackEloEstimate: 2065
+        blackEloEstimate: 2065,
+        reviewStatus: 'complete',
+        reviewDepth: 250_000,
+        reviewedAt: '2026-12-01',
+        reviewError: null,
+        sourceGameUrl: null,
+        timeControl: 'blitz'
       },
       {
         id: 2,
@@ -204,7 +210,13 @@ describe('Phase 5: PGN/FEN paste, Chess.com, Lichess, rate limiting, and library
         whiteAcc: null,
         blackAcc: null,
         whiteEloEstimate: null,
-        blackEloEstimate: null
+        blackEloEstimate: null,
+        reviewStatus: 'pending',
+        reviewDepth: 0,
+        reviewedAt: null,
+        reviewError: null,
+        sourceGameUrl: null,
+        timeControl: 'rapid'
       }
     ];
 

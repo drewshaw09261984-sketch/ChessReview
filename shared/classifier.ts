@@ -1,5 +1,6 @@
 import { Chess, type Square } from 'chess.js';
 import { computeMoveAccuracy, computeSideSummary, type GradedMoveItem } from './accuracy';
+import type { EloRatings } from './elo';
 import { detectGameOpening, lookupOpeningByFen } from './openings';
 import { computeSacrificeMargin } from './see';
 import type {
@@ -323,7 +324,7 @@ export function classifyMove(input: ClassifyMoveInput): ClassifiedMoveResult {
 
 export function gradeGamePositions(
   positions: readonly PositionAnalysisRecord[],
-  ratings?: { w: number; b: number }
+  ratings?: EloRatings
 ): {
   gradedPositions: StoredPositionRow[];
   summary: ReviewSummary;
@@ -384,7 +385,8 @@ export function gradeGamePositions(
       secondScore: prevPos.secondScore,
       oppLastDelta: prevDelta,
       yourWinProbBeforeOppError,
-      playerRating: ratings?.[moverColor] ?? 1500
+      playerRating:
+        (moverColor === 'w' ? ratings?.white : ratings?.black) ?? 1500
     });
 
     const whiteWinAfter = scoreToWhiteWinProb(currPos.bestScore, currPos.terminal);
@@ -411,8 +413,8 @@ export function gradeGamePositions(
   }
 
   const opening = detectGameOpening(sorted.map((p) => p.fen));
-  const white = computeSideSummary(whiteWinProbsByPly, gradedMoves, 'w');
-  const black = computeSideSummary(whiteWinProbsByPly, gradedMoves, 'b');
+  const white = computeSideSummary(whiteWinProbsByPly, gradedMoves, 'w', ratings);
+  const black = computeSideSummary(whiteWinProbsByPly, gradedMoves, 'b', ratings);
 
   return {
     gradedPositions,

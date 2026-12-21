@@ -9,9 +9,12 @@ import {
 import type {
   AnalysisSnapshot,
   AppSettings,
+  AutoReviewQueueStatus,
   DiagnosticsState,
+  PlayerSettings,
   ReviewProgressEvent,
-  SavedReviewRecord
+  SavedReviewRecord,
+  StatsFilter
 } from '../shared/types';
 
 const api: ChessReviewApi = {
@@ -61,6 +64,24 @@ const api: ChessReviewApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.REVIEW_ON_COMPLETE, handler);
     };
   },
+  getAutoReviewStatus: () => ipcRenderer.invoke(IPC_CHANNELS.AUTO_REVIEW_GET_STATUS),
+  setAutoReviewPaused: (paused: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AUTO_REVIEW_SET_PAUSED, paused),
+  retryFailedAutoReviews: () => ipcRenderer.invoke(IPC_CHANNELS.AUTO_REVIEW_RETRY_FAILED),
+  onAutoReviewStatus: (listener) => {
+    const handler = (_event: IpcRendererEvent, status: AutoReviewQueueStatus) => {
+      listener(status);
+    };
+    ipcRenderer.on(IPC_CHANNELS.AUTO_REVIEW_ON_STATUS, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.AUTO_REVIEW_ON_STATUS, handler);
+    };
+  },
+  getPlayerSettings: () => ipcRenderer.invoke(IPC_CHANNELS.PLAYER_SETTINGS_GET),
+  updatePlayerSettings: (next: PlayerSettings) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PLAYER_SETTINGS_UPDATE, next),
+  getPlayerStats: (filter: StatsFilter) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STATS_GET_SNAPSHOT, filter),
   importPgnOrFen: (rawText: string) => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_PGN_OR_FEN, rawText),
   importChessCom: (params: { username: string; limit?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.IMPORT_CHESS_COM, params),
