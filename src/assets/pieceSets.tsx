@@ -14,18 +14,57 @@ import cyberWP from './cyber/white_cyber_pawn.png';
 import cyberWQ from './cyber/white_cyber_queen.png';
 import cyberWR from './cyber/white_cyber_rook.png';
 
-import polyBB from './poly/black_bishop_poly.png';
-import polyBK from './poly/black_king_poly.png';
-import polyBN from './poly/black_knight_poly.png';
-import polyBP from './poly/black_pawn_poly.png';
-import polyBQ from './poly/black_queen_poly.png';
-import polyBR from './poly/black_rook_poly.png';
-import polyWB from './poly/white_bishop_poly.png';
-import polyWK from './poly/white_king_poly.png';
-import polyWN from './poly/white_knight_poly.png';
-import polyWP from './poly/white_pawn_poly.png';
-import polyWQ from './poly/white_queen_poly.png';
-import polyWR from './poly/white_rook_poly.png';
+import polyBB from './poly/poly-b-b.webp';
+import polyBK from './poly/poly-b-k.webp';
+import polyBN from './poly/poly-b-n.webp';
+import polyBP from './poly/poly-b-p.webp';
+import polyBQ from './poly/poly-b-q.webp';
+import polyBR from './poly/poly-b-r.webp';
+import polyWB from './poly/poly-w-b.webp';
+import polyWK from './poly/poly-w-k.webp';
+import polyWN from './poly/poly-w-n.webp';
+import polyWP from './poly/poly-w-p.webp';
+import polyWQ from './poly/poly-w-q.webp';
+import polyWR from './poly/poly-w-r.webp';
+
+import dracoBB from './draco/draco-b-b.webp';
+import dracoBK from './draco/draco-b-k.webp';
+import dracoBN from './draco/draco-b-n.webp';
+import dracoBP from './draco/draco-b-p.webp';
+import dracoBQ from './draco/draco-b-q.webp';
+import dracoBR from './draco/draco-b-r.webp';
+import dracoWB from './draco/draco-w-b.webp';
+import dracoWK from './draco/draco-w-k.webp';
+import dracoWN from './draco/draco-w-n.webp';
+import dracoWP from './draco/draco-w-p.webp';
+import dracoWQ from './draco/draco-w-q.webp';
+import dracoWR from './draco/draco-w-r.webp';
+
+import majestyBB from './majesty/majesty-b-b.webp';
+import majestyBK from './majesty/majesty-b-k.webp';
+import majestyBN from './majesty/majesty-b-n.webp';
+import majestyBP from './majesty/majesty-b-p.webp';
+import majestyBQ from './majesty/majesty-b-q.webp';
+import majestyBR from './majesty/majesty-b-r.webp';
+import majestyWB from './majesty/majesty-w-b.webp';
+import majestyWK from './majesty/majesty-w-k.webp';
+import majestyWN from './majesty/majesty-w-n.webp';
+import majestyWP from './majesty/majesty-w-p.webp';
+import majestyWQ from './majesty/majesty-w-q.webp';
+import majestyWR from './majesty/majesty-w-r.webp';
+
+import toyStoryBB from './toy_story/toy_story-b-b.webp';
+import toyStoryBK from './toy_story/toy_story-b-k.webp';
+import toyStoryBN from './toy_story/toy_story-b-n.webp';
+import toyStoryBP from './toy_story/toy_story-b-p.webp';
+import toyStoryBQ from './toy_story/toy_story-b-q.webp';
+import toyStoryBR from './toy_story/toy_story-b-r.webp';
+import toyStoryWB from './toy_story/toy_story-w-b.webp';
+import toyStoryWK from './toy_story/toy_story-w-k.webp';
+import toyStoryWN from './toy_story/toy_story-w-n.webp';
+import toyStoryWP from './toy_story/toy_story-w-p.webp';
+import toyStoryWQ from './toy_story/toy_story-w-q.webp';
+import toyStoryWR from './toy_story/toy_story-w-r.webp';
 
 const CYBER_IMAGES = {
   bB: cyberBB,
@@ -57,6 +96,51 @@ const POLY_IMAGES = {
   wR: polyWR
 } as const;
 
+const DRACO_IMAGES = {
+  bB: dracoBB,
+  bK: dracoBK,
+  bN: dracoBN,
+  bP: dracoBP,
+  bQ: dracoBQ,
+  bR: dracoBR,
+  wB: dracoWB,
+  wK: dracoWK,
+  wN: dracoWN,
+  wP: dracoWP,
+  wQ: dracoWQ,
+  wR: dracoWR
+} as const;
+
+const MAJESTY_IMAGES = {
+  bB: majestyBB,
+  bK: majestyBK,
+  bN: majestyBN,
+  bP: majestyBP,
+  bQ: majestyBQ,
+  bR: majestyBR,
+  wB: majestyWB,
+  wK: majestyWK,
+  wN: majestyWN,
+  wP: majestyWP,
+  wQ: majestyWQ,
+  wR: majestyWR
+} as const;
+
+const TOY_STORY_IMAGES = {
+  bB: toyStoryBB,
+  bK: toyStoryBK,
+  bN: toyStoryBN,
+  bP: toyStoryBP,
+  bQ: toyStoryBQ,
+  bR: toyStoryBR,
+  wB: toyStoryWB,
+  wK: toyStoryWK,
+  wN: toyStoryWN,
+  wP: toyStoryWP,
+  wQ: toyStoryWQ,
+  wR: toyStoryWR
+} as const;
+
 function buildImagePieceRenderers(
   images: Record<keyof typeof CYBER_IMAGES, string>,
   labelPrefix: string
@@ -79,15 +163,24 @@ function buildImagePieceRenderers(
 
 export const CUSTOM_PIECE_SETS: Partial<Record<PieceStyleId, PieceRenderObject>> = {
   cyber: buildImagePieceRenderers(CYBER_IMAGES, 'Cyber'),
-  poly: buildImagePieceRenderers(POLY_IMAGES, 'Poly')
+  poly: buildImagePieceRenderers(POLY_IMAGES, 'Poly'),
+  draco: buildImagePieceRenderers(DRACO_IMAGES, 'Draco'),
+  majesty: buildImagePieceRenderers(MAJESTY_IMAGES, 'Majesty'),
+  toy_story: buildImagePieceRenderers(TOY_STORY_IMAGES, 'Toy Story')
 };
 
 export const PIECE_SET_PREVIEWS: Partial<Record<PieceStyleId, string[]>> = {
   cyber: [cyberWK, cyberWQ, cyberWN, cyberBK, cyberBQ, cyberBN],
-  poly: [polyWK, polyWQ, polyWN, polyBK, polyBQ, polyBN]
+  poly: [polyWK, polyWQ, polyWN, polyBK, polyBQ, polyBN],
+  draco: [dracoWK, dracoWQ, dracoWN, dracoBK, dracoBQ, dracoBN],
+  majesty: [majestyWK, majestyWQ, majestyWN, majestyBK, majestyBQ, majestyBN],
+  toy_story: [toyStoryWK, toyStoryWQ, toyStoryWN, toyStoryBK, toyStoryBQ, toyStoryBN]
 };
 
 export const PIECE_SET_IMAGES: Partial<Record<PieceStyleId, Record<string, string>>> = {
   cyber: CYBER_IMAGES,
-  poly: POLY_IMAGES
+  poly: POLY_IMAGES,
+  draco: DRACO_IMAGES,
+  majesty: MAJESTY_IMAGES,
+  toy_story: TOY_STORY_IMAGES
 };

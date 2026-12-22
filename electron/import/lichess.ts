@@ -40,8 +40,9 @@ export async function fetchLichessGames(
     throw new Error('Invalid Lichess username.');
   }
 
-  const maxGames = Math.max(1, Math.min(50, Math.floor(limit)));
-  const url = `https://lichess.org/api/games/user/${encodeURIComponent(cleanUser)}?max=${maxGames}&pgnInJson=true&clocks=false&evals=false&opening=true`;
+  const maxGames = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 0;
+  const maxParam = maxGames > 0 ? `max=${maxGames}&` : '';
+  const url = `https://lichess.org/api/games/user/${encodeURIComponent(cleanUser)}?${maxParam}pgnInJson=true&clocks=false&evals=false&opening=true`;
   const ndjson = await client.getText(url, 'application/x-ndjson');
 
   const lines = ndjson.split(/\r?\n/).filter((l) => l.trim().length > 0);

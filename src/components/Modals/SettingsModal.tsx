@@ -56,6 +56,21 @@ const PIECE_OPTIONS: Array<{
     id: 'poly',
     label: 'Poly',
     desc: 'Faceted low-poly sculpted set'
+  },
+  {
+    id: 'draco',
+    label: 'Draco',
+    desc: 'Dragon-inspired stylized set'
+  },
+  {
+    id: 'majesty',
+    label: 'Majesty',
+    desc: 'Royal regal sculpted set'
+  },
+  {
+    id: 'toy_story',
+    label: 'Toy Story',
+    desc: 'Playful chunky toy piece set'
   }
 ];
 
@@ -159,7 +174,7 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
                   {APP_THEMES[settings.appTheme].name}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {APP_THEME_IDS.map((id) => {
                   const theme = APP_THEMES[id];
                   const active = settings.appTheme === id;

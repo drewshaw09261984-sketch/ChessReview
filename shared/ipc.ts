@@ -42,6 +42,7 @@ export const IPC_CHANNELS = {
   PLAYER_SETTINGS_UPDATE: 'playerSettings:update',
   STATS_GET_SNAPSHOT: 'stats:getSnapshot',
   IMPORT_PGN_OR_FEN: 'import:pgnOrFen',
+  IMPORT_BROWSE_PGN_FILE: 'import:browsePgnFile',
   IMPORT_CHESS_COM: 'import:chessCom',
   IMPORT_LICHESS: 'import:lichess',
   LIBRARY_LIST_GAMES: 'library:listGames',
@@ -122,6 +123,7 @@ export interface ChessReviewApi {
   updatePlayerSettings: (next: PlayerSettings) => Promise<PlayerSettings>;
   getPlayerStats: (filter: StatsFilter) => Promise<PlayerStatsSnapshot>;
   importPgnOrFen: (rawText: string) => Promise<ImportResult>;
+  browseAndImportPgnFile: () => Promise<ImportResult | null>;
   importChessCom: (params: { username: string; limit?: number }) => Promise<ImportResult>;
   importLichess: (params: { username: string; limit?: number }) => Promise<ImportResult>;
   listLibraryGames: () => Promise<LibraryGameItem[]>;

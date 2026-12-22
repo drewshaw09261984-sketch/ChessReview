@@ -521,14 +521,23 @@ export type BoardThemeId =
   | 'coral-reef'
   | 'coffee-and-cream';
 
-export type PieceStyleId = 'classic' | 'tactical_cyan' | 'high_contrast' | 'cyber' | 'poly';
+export type PieceStyleId =
+  | 'classic'
+  | 'tactical_cyan'
+  | 'high_contrast'
+  | 'cyber'
+  | 'poly'
+  | 'draco'
+  | 'majesty'
+  | 'toy_story';
 
 export type AppThemeId =
   | 'cyan-hud'
   | 'crimson-tactical'
   | 'emerald-matrix'
   | 'royal-amethyst'
-  | 'amber-brass';
+  | 'amber-brass'
+  | 'arctic-white';
 
 export interface AppSettings {
   threads: number;
@@ -633,6 +642,20 @@ export const APP_THEMES: Record<AppThemeId, AppThemeColors> = {
     accentGlow: 'rgba(245, 158, 11, 0.25)',
     text: '#FDF4E3',
     textMuted: '#A69274'
+  },
+  'arctic-white': {
+    id: 'arctic-white',
+    name: 'White',
+    description: 'Crisp alabaster & slate blue',
+    bg: '#F4F6FA',
+    surface: '#FFFFFF',
+    surfaceElevated: '#EBF0F6',
+    border: '#CBD5E1',
+    accent: '#0284C7',
+    accentSecondary: '#0EA5E9',
+    accentGlow: 'rgba(2, 132, 199, 0.2)',
+    text: '#0F172A',
+    textMuted: '#475569'
   }
 };
 
@@ -641,7 +664,8 @@ export const APP_THEME_IDS: readonly AppThemeId[] = [
   'crimson-tactical',
   'emerald-matrix',
   'royal-amethyst',
-  'amber-brass'
+  'amber-brass',
+  'arctic-white'
 ];
 
 export interface BoardThemeColors {
@@ -910,7 +934,10 @@ export function isPieceStyleId(value: unknown): value is PieceStyleId {
     value === 'tactical_cyan' ||
     value === 'high_contrast' ||
     value === 'cyber' ||
-    value === 'poly'
+    value === 'poly' ||
+    value === 'draco' ||
+    value === 'majesty' ||
+    value === 'toy_story'
   );
 }
 

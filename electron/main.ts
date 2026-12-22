@@ -56,7 +56,6 @@ import { parsePgnOrFenBulk } from './import/pgnFen';
 const MAX_FEN_LENGTH = 256;
 const MAX_MOVES_LENGTH = 1024;
 const MAX_UCI_MOVE_LENGTH = 8;
-const MAX_PGN_LENGTH = 200_000;
 
 const PROD_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';";
@@ -181,7 +180,7 @@ function validateStartReviewPayload(raw: unknown): StartReviewRequest | null {
   ) {
     return null;
   }
-  if (typeof obj.pgn !== 'string' || obj.pgn.trim().length === 0 || obj.pgn.length > MAX_PGN_LENGTH) {
+  if (typeof obj.pgn !== 'string' || obj.pgn.trim().length === 0) {
     return null;
   }
   if (!isReviewPreset(obj.preset)) {
@@ -636,7 +635,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.IMPORT_PGN_OR_FEN, (_event, rawText: unknown): ImportResult => {
-    if (typeof rawText !== 'string' || rawText.length > 5_000_000) {
+    if (typeof rawText !== 'string') {
       return {
         ok: false,
         kind: 'pgn',
@@ -712,6 +711,113 @@ function registerIpcHandlers(): void {
         error: err instanceof Error ? err.message : 'Failed to parse PGN/FEN.'
       };
     }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.IMPORT_BROWSE_PGN_FILE, async (): Promise<ImportResult | null> => {
+    if (!appDb) {
+      return {
+        ok: false,
+        kind: 'pgn',
+        inserted: 0,
+        updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
+        games: [],
+        error: 'Database not initialized.'
+      };
+    }
+
+    const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const dialogOpts: Electron.OpenDialogOptions = {
+      title: 'Select PGN File(s) to Import',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'PGN Chess Files', extensions: ['pgn', 'txt'] },
+        { name: 'All Files', extensions: ['*'] }
+      ]
+    };
+    const result = parent
+      ? await dialog.showOpenDialog(parent, dialogOpts)
+      : await dialog.showOpenDialog(dialogOpts);
+
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+
+    const combinedGames = [];
+    let failedCount = 0;
+    let firstError: string | null = null;
+    let fenResult: string | undefined;
+
+    for (const filePath of result.filePaths) {
+      try {
+        const rawText = fs.readFileSync(filePath, 'utf8');
+        const parsed = parsePgnOrFenBulk(rawText);
+        if (parsed.kind === 'fen') {
+          if (result.filePaths.length === 1) {
+            fenResult = parsed.fen;
+          } else {
+            failedCount++;
+          }
+        } else {
+          combinedGames.push(...parsed.games);
+          failedCount += parsed.failedCount;
+        }
+      } catch (err) {
+        failedCount++;
+        firstError ??= err instanceof Error ? err.message : `Failed to read "${path.basename(filePath)}".`;
+      }
+    }
+
+    if (fenResult && combinedGames.length === 0) {
+      return {
+        ok: true,
+        kind: 'fen',
+        inserted: 0,
+        updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount: 0,
+        importedGameIds: [],
+        games: [],
+        fen: fenResult,
+        error: null
+      };
+    }
+
+    if (combinedGames.length === 0) {
+      return {
+        ok: false,
+        kind: 'pgn',
+        inserted: 0,
+        updated: 0,
+        importedCount: 0,
+        skippedDuplicateCount: 0,
+        failedCount,
+        importedGameIds: [],
+        games: [],
+        error: firstError ?? 'No valid PGN games found in the selected file(s).'
+      };
+    }
+
+    const res = appDb.importGames(combinedGames);
+    if (res.importedGameIds.length > 0) {
+      autoReviewQueue?.enqueue(res.importedGameIds);
+    }
+    return {
+      ok: true,
+      kind: 'pgn',
+      inserted: res.inserted,
+      updated: res.updated,
+      importedCount: res.importedCount,
+      skippedDuplicateCount: res.skippedDuplicateCount,
+      failedCount: failedCount + res.failedCount,
+      importedGameIds: res.importedGameIds,
+      games: res.games,
+      error: null
+    };
   });
 
   ipcMain.handle(IPC_CHANNELS.IMPORT_CHESS_COM, async (_event, rawParams: unknown): Promise<ImportResult> => {

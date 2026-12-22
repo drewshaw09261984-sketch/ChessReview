@@ -41,7 +41,7 @@ export async function fetchChessComGames(
     throw new Error('Invalid Chess.com username.');
   }
 
-  const maxGames = Math.max(1, Math.min(50, Math.floor(limit)));
+  const maxGames = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : Number.POSITIVE_INFINITY;
   const archivesUrl = `https://api.chess.com/pub/player/${encodeURIComponent(cleanUser.toLowerCase())}/games/archives`;
   const archivesRaw = await client.getText(archivesUrl);
   const archivesParsed = JSON.parse(archivesRaw) as ChessComArchivesResponse;

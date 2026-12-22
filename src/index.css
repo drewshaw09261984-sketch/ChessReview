@@ -62,6 +62,19 @@
   --app-text-muted: #A69274;
 }
 
+:root[data-app-theme="arctic-white"] {
+  color-scheme: light;
+  --app-bg: #F4F6FA;
+  --app-surface: #FFFFFF;
+  --app-surface-elevated: #EBF0F6;
+  --app-border: #CBD5E1;
+  --app-accent: #0284C7;
+  --app-accent-secondary: #0EA5E9;
+  --app-accent-glow: rgba(2, 132, 199, 0.2);
+  --app-text: #0F172A;
+  --app-text-muted: #475569;
+}
+
 body {
   margin: 0;
   background-color: var(--app-bg);
@@ -77,7 +90,7 @@ body {
 
 /* Re-theme UI shell utilities via CSS custom properties while leaving
    move-classification icons/badges and chessboard squares untouched. */
-:root[data-app-theme]:not([data-app-theme="cyan-hud"]) .app-shell {
+:root[data-app-theme]:not([data-app-theme="cyan-hud"]):not([data-app-theme="arctic-white"]) .app-shell {
   --color-cyan-100: color-mix(in srgb, var(--app-accent) 35%, #ffffff);
   --color-cyan-200: color-mix(in srgb, var(--app-accent) 60%, #ffffff);
   --color-cyan-300: color-mix(in srgb, var(--app-accent) 82%, #ffffff);
@@ -86,6 +99,43 @@ body {
   --color-sky-200: color-mix(in srgb, var(--app-accent-secondary) 55%, #ffffff);
   --color-sky-300: color-mix(in srgb, var(--app-accent-secondary) 80%, #ffffff);
   --color-sky-400: var(--app-accent-secondary);
+}
+
+:root[data-app-theme="arctic-white"] .app-shell {
+  color: var(--app-text);
+  --color-cyan-100: #0c4a6e;
+  --color-cyan-200: #075985;
+  --color-cyan-300: #0369a1;
+  --color-cyan-400: #0284c7;
+  --color-cyan-500: #0284c7;
+  --color-sky-200: #075985;
+  --color-sky-300: #0369a1;
+  --color-sky-400: #0284c7;
+  --color-zinc-100: #0f172a;
+  --color-zinc-200: #1e293b;
+  --color-zinc-300: #334155;
+  --color-zinc-400: #475569;
+  --color-zinc-500: #64748b;
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #047857;
+  --color-amber-100: #78350f;
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-rose-100: #881337;
+  --color-rose-200: #9f1239;
+  --color-rose-300: #be123c;
+}
+
+:root[data-app-theme="arctic-white"] .app-shell [class*="border-white/"] {
+  border-color: var(--app-border);
+}
+
+:root[data-app-theme="arctic-white"] .app-shell [class*="bg-white/"] {
+  background-color: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-app-theme="arctic-white"] .app-shell [class*="divide-white/"] > :not(:first-child) {
+  border-color: var(--app-border);
 }
 
 .app-shell [class*="bg-[#060911]"] {

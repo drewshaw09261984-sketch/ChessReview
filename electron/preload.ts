@@ -83,6 +83,7 @@ const api: ChessReviewApi = {
   getPlayerStats: (filter: StatsFilter) =>
     ipcRenderer.invoke(IPC_CHANNELS.STATS_GET_SNAPSHOT, filter),
   importPgnOrFen: (rawText: string) => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_PGN_OR_FEN, rawText),
+  browseAndImportPgnFile: () => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_BROWSE_PGN_FILE),
   importChessCom: (params: { username: string; limit?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.IMPORT_CHESS_COM, params),
   importLichess: (params: { username: string; limit?: number }) =>
