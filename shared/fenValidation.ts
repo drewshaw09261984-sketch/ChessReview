@@ -68,7 +68,7 @@ function hasPawnOnBackRank(chess: Chess): boolean {
   return false;
 }
 
-function evaluateTerminalState(chess: Chess): {
+export function evaluateTerminalState(chess: Chess): {
   terminal: TerminalState | null;
   terminalScore: Score | null;
 } {

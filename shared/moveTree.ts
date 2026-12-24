@@ -359,18 +359,47 @@ export function buildMoveTreeFromPositions(positions: readonly StoredPositionRow
 
   const sorted = [...positions].sort((a, b) => a.ply - b.ply);
   const startFen = sorted[0]?.fen ?? DEFAULT_START_FEN;
-  let tree = createMoveTree(startFen);
+  const chess = new Chess(startFen);
+  const root: MoveNode = {
+    id: 'root',
+    parentId: null,
+    uci: '',
+    san: '',
+    fen: chess.fen(),
+    children: []
+  };
+
+  let cursor = root;
+  let seq = 1;
 
   for (let i = 1; i < sorted.length; i++) {
     const pos = sorted[i]!;
     if (!pos.moveUci) continue;
-    const res = playMove(tree, pos.moveUci, pos.classification ?? undefined);
-    if (res) {
-      tree = res.state;
+    let played;
+    try {
+      played = chess.move(parseUciOrObject(pos.moveUci));
+    } catch {
+      continue;
     }
+    const uci = `${played.from}${played.to}${played.promotion ?? ''}`;
+    const node: MoveNode = {
+      id: `m${seq++}`,
+      parentId: cursor.id,
+      uci,
+      san: played.san,
+      fen: chess.fen(),
+      ...(pos.classification ? { classification: pos.classification } : {}),
+      children: []
+    };
+    cursor.children = [node];
+    cursor = node;
   }
 
-  return goToStart(tree);
+  return {
+    root,
+    currentId: root.id,
+    nextNodeSeq: seq
+  };
 }
 
 export function buildMoveTreeFromPgn(pgn: string): MoveTreeState {
@@ -382,15 +411,48 @@ export function buildMoveTreeFromPgn(pgn: string): MoveTreeState {
       ? headers.FEN.trim()
       : DEFAULT_START_FEN;
 
-  let tree = createMoveTree(startFen);
+  const chess = new Chess(startFen);
+  const root: MoveNode = {
+    id: 'root',
+    parentId: null,
+    uci: '',
+    san: '',
+    fen: chess.fen(),
+    children: []
+  };
+
+  let cursor = root;
+  let seq = 1;
+
   for (const move of loaded.history({ verbose: true })) {
-    const uci = `${move.from}${move.to}${move.promotion ?? ''}`;
-    const res = playMove(tree, uci);
-    if (res) {
-      tree = res.state;
+    let played;
+    try {
+      played = chess.move({
+        from: move.from,
+        to: move.to,
+        promotion: move.promotion
+      });
+    } catch {
+      continue;
     }
+    const uci = `${played.from}${played.to}${played.promotion ?? ''}`;
+    const node: MoveNode = {
+      id: `m${seq++}`,
+      parentId: cursor.id,
+      uci,
+      san: played.san,
+      fen: chess.fen(),
+      children: []
+    };
+    cursor.children = [node];
+    cursor = node;
   }
-  return goToStart(tree);
+
+  return {
+    root,
+    currentId: root.id,
+    nextNodeSeq: seq
+  };
 }
 
 export function exportMainLineToPgn(

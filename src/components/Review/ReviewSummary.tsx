@@ -1,4 +1,4 @@
-import { Award, BookOpen, Loader2, Play, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import {
   MOVE_CLASS_META,
   type MoveClass,
@@ -6,6 +6,7 @@ import {
   type SavedReviewRecord
 } from '../../../shared/types';
 import { MoveBadge } from '../Board/MoveBadge';
+import { NotchPlate } from '../Layout/StitchChrome';
 
 interface ReviewSummaryProps {
   liveOpening: { eco: string; name: string };
@@ -53,39 +54,17 @@ function formatAcc(val: number | null): string {
   return `${val.toFixed(1)}%`;
 }
 
-function BeveledAccuracyGauge({ accuracy, isWhite }: { accuracy: number; isWhite: boolean }) {
-  const radius = 17;
-  const circ = 2 * Math.PI * radius;
+function BeveledAccuracyGauge({ accuracy }: { accuracy: number }) {
   const pct = Math.max(0, Math.min(100, accuracy));
-  const offset = circ * (1 - pct / 100);
-  const strokeColor = isWhite ? '#00f0ff' : '#38bdf8';
-
   return (
-    <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-cyan-400/30 bg-[#060911] shadow-[inset_0_2px_6px_rgba(0,0,0,0.85),0_0_12px_rgba(0,240,255,0.12)]">
-      <svg className="h-10 w-10 -rotate-90" viewBox="0 0 44 44">
-        <circle
-          cx="22"
-          cy="22"
-          r={radius}
-          fill="none"
-          stroke="rgba(148,163,184,0.18)"
-          strokeWidth="3.5"
-        />
-        <circle
-          cx="22"
-          cy="22"
-          r={radius}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="3.5"
-          strokeDasharray={circ}
-          strokeDashoffset={offset}
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="absolute font-mono text-[10px] font-bold text-zinc-100">
-        {pct.toFixed(0)}
-      </span>
+    <div
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold"
+      style={{
+        border: '2px solid var(--app-accent)',
+        color: 'var(--app-accent)'
+      }}
+    >
+      {pct.toFixed(0)}
     </div>
   );
 }
@@ -106,143 +85,154 @@ export function ReviewSummary({
   return (
     <section
       data-testid="review-summary"
-      className="flex min-w-0 flex-col gap-3 rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
+      className="razor-frame flex min-w-0 flex-col"
     >
-      {/* Opening Banner */}
-      <div
-        data-testid="opening-banner"
-        className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-cyan-400/20 bg-[#060911]/85 px-2.5 py-2 sm:gap-3 sm:px-4 sm:py-3"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <BookOpen className="h-5 w-5 shrink-0 text-amber-300" />
-          <span className="min-w-0 truncate text-base font-semibold text-zinc-100" title={bannerName}>
-            {bannerName}
-          </span>
-        </div>
-        {isRunning ? (
-          <button
-            type="button"
-            onClick={onCancelReview}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-rose-400/40 bg-rose-950/60 px-2.5 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60"
-          >
-            <X className="h-3.5 w-3.5" />
-            Cancel
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={!hasBoardMoves}
-            onClick={onReviewBoardMoves}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-cyan-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-40"
-          >
-            <Play className="h-3.5 w-3.5" />
-            Review Board
-          </button>
-        )}
-      </div>
-
-      {/* Progress Bar */}
-      {isRunning && reviewProgress && (
-        <div className="space-y-1.5 rounded-xl border border-cyan-400/25 bg-[#060911]/85 p-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 text-cyan-200">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Analyzing plies {reviewProgress.completed}/{reviewProgress.total}…
-            </span>
-            <span className="font-mono text-cyan-300">{reviewProgress.percent}%</span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              className="h-full bg-cyan-400 transition-all duration-150"
-              style={{ width: `${reviewProgress.percent}%` }}
+      <div className="flex min-w-0 flex-col gap-2.5 px-3 pt-2.5 pb-3">
+        {/* Opening Notch Banner + Review Game Button */}
+        <div
+          data-testid="opening-banner"
+          className="flex min-w-0 items-start justify-between gap-2"
+        >
+          <div className="min-w-0 flex-1 overflow-visible">
+            <NotchPlate
+              label={bannerName}
+              width={320}
+              fontSize={9.5}
+              letterSpacing={1.1}
+              alignLeft
             />
           </div>
+          {isRunning ? (
+            <button
+              type="button"
+              onClick={onCancelReview}
+              className="stitch-mini-btn -mt-0.5 shrink-0 text-rose-300"
+            >
+              <X className="h-3 w-3" />
+              Cancel
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!hasBoardMoves}
+              onClick={onReviewBoardMoves}
+              className="stitch-mini-btn -mt-0.5 shrink-0"
+            >
+              Review Game
+            </button>
+          )}
         </div>
-      )}
 
-      {reviewError && (
-        <div className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
-          {reviewError}
-        </div>
-      )}
-
-      {/* Summary Accuracy, Elo Estimate, Phase Accuracy, and 11 Label Counts */}
-      {summary && activeReview && (
-        <div className="space-y-2.5">
-          {/* Accuracy + Elo Estimate Header */}
-          <div className="grid min-w-0 grid-cols-1 gap-2 min-[720px]:grid-cols-2">
-            {[
-              { label: activeReview.game.white || 'White', side: summary.white, isWhite: true },
-              { label: activeReview.game.black || 'Black', side: summary.black, isWhite: false }
-            ].map((entry) => (
+        {/* Progress Bar */}
+        {isRunning && reviewProgress && (
+          <div className="space-y-1.5 border border-cyan-400/25 bg-[#06090e] p-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 text-cyan-200">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Analyzing plies {reviewProgress.completed}/{reviewProgress.total}…
+              </span>
+              <span className="font-mono text-cyan-300">{reviewProgress.percent}%</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden bg-slate-800">
               <div
-                key={entry.isWhite ? 'white' : 'black'}
-                className="min-w-0 rounded-xl border border-white/10 bg-[#060911]/85 p-2 sm:p-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <BeveledAccuracyGauge accuracy={entry.side.accuracy} isWhite={entry.isWhite} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-semibold text-zinc-200">
-                      {entry.isWhite ? '⬜' : '⬛'} {entry.label}
-                    </div>
-                    <div className="font-mono text-xs font-bold text-cyan-200">
-                      {entry.side.accuracy.toFixed(1)}%
-                    </div>
-                  </div>
-                </div>
-
-                {entry.side.eloEstimate !== null && (
-                  <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-400">
-                    <span className="inline-flex items-center gap-1">
-                      <Award className="h-3 w-3 text-amber-300" />
-                      Elo Estimate
-                    </span>
-                    <span className="font-mono text-lg font-bold text-amber-200">
-                      {entry.side.eloEstimate}
-                    </span>
-                  </div>
-                )}
-
-                <div className="mt-1.5 grid grid-cols-3 gap-1 border-t border-white/5 pt-1.5 text-center text-[10px]">
-                  <div>
-                    <div className="text-zinc-500">Open</div>
-                    <div className="font-mono text-zinc-200">{formatAcc(entry.side.phaseAccuracy.opening)}</div>
-                  </div>
-                  <div>
-                    <div className="text-zinc-500">Mid</div>
-                    <div className="font-mono text-zinc-200">{formatAcc(entry.side.phaseAccuracy.middlegame)}</div>
-                  </div>
-                  <div>
-                    <div className="text-zinc-500">End</div>
-                    <div className="font-mono text-zinc-200">{formatAcc(entry.side.phaseAccuracy.endgame)}</div>
-                  </div>
-                </div>
-              </div>
-            ))}
+                className="h-full bg-cyan-400 transition-all duration-150"
+                style={{ width: `${reviewProgress.percent}%` }}
+              />
+            </div>
           </div>
+        )}
 
-          {/* 11 Label Counts */}
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-[#060911]/80 p-2.5 text-[11px]">
-            {ORDERED_CLASSES.map((cls) => {
-              const wCount = summary.white.counts[cls];
-              const bCount = summary.black.counts[cls];
-              return (
-                <div key={cls} className="flex items-center justify-between gap-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                    <MoveBadge classification={cls} size="inline" />
-                    <span>{MOVE_CLASS_META[cls].label}</span>
-                  </span>
-                  <span className="font-mono text-zinc-400">
-                    <span className={wCount > 0 ? 'font-semibold text-zinc-100' : ''}>{wCount}</span>
-                    {' / '}
-                    <span className={bCount > 0 ? 'font-semibold text-zinc-100' : ''}>{bCount}</span>
-                  </span>
-                </div>
-              );
-            })}
+        {reviewError && (
+          <div className="border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
+            {reviewError}
           </div>
-        </div>
-      )}
+        )}
+
+        {/* Summary Accuracy, Elo Estimate, Phase Accuracy, and 11 Label Counts */}
+        {summary && activeReview && (
+          <div className="space-y-2.5">
+            {/* Two Stitch 9-slice Player Cards */}
+            <div className="grid min-w-0 grid-cols-1 gap-2.5 min-[720px]:grid-cols-2">
+              {[
+                { label: activeReview.game.white || 'White', side: summary.white, isWhite: true },
+                { label: activeReview.game.black || 'Black', side: summary.black, isWhite: false }
+              ].map((entry) => (
+                <div
+                  key={entry.isWhite ? 'white' : 'black'}
+                  className="stitch-player-card min-w-0 px-2.5 py-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <BeveledAccuracyGauge accuracy={entry.side.accuracy} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11px] font-bold text-zinc-100">
+                        {entry.label}
+                      </div>
+                      <div className="font-mono text-[10px] text-zinc-400">
+                        {entry.side.accuracy.toFixed(1)}%
+                      </div>
+                    </div>
+                  </div>
+
+                  {entry.side.eloEstimate !== null && (
+                    <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-zinc-400">
+                      <span>Elo Estimate</span>
+                      <span className="stitch-elo-val text-[13px]">
+                        {entry.side.eloEstimate}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="mt-1.5 grid grid-cols-3 border-t border-slate-800/80 pt-1 text-center font-mono text-[9.5px] text-zinc-500">
+                    <div>
+                      Open
+                      <strong className="block font-semibold text-zinc-100">
+                        {formatAcc(entry.side.phaseAccuracy.opening)}
+                      </strong>
+                    </div>
+                    <div>
+                      Mid
+                      <strong className="block font-semibold text-zinc-100">
+                        {formatAcc(entry.side.phaseAccuracy.middlegame)}
+                      </strong>
+                    </div>
+                    <div>
+                      End
+                      <strong className="block font-semibold text-zinc-100">
+                        {formatAcc(entry.side.phaseAccuracy.endgame)}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Clean 2-column Classification Grid */}
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 px-0.5 text-[11px]">
+              {ORDERED_CLASSES.map((cls) => {
+                const wCount = summary.white.counts[cls];
+                const bCount = summary.black.counts[cls];
+                return (
+                  <div key={cls} className="flex items-center justify-between gap-1.5 py-0.5">
+                    <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                      <MoveBadge classification={cls} size="inline" />
+                      <span>{MOVE_CLASS_META[cls].label}</span>
+                    </span>
+                    <span className="font-mono text-[10.5px] text-zinc-500">
+                      <span className={wCount > 0 ? 'font-semibold text-zinc-100' : ''}>
+                        {wCount}
+                      </span>
+                      {' / '}
+                      <span className={bCount > 0 ? 'font-semibold text-zinc-100' : ''}>
+                        {bCount}
+                      </span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

@@ -50,7 +50,8 @@ export const IPC_CHANNELS = {
   LIBRARY_DELETE_GAME: 'library:deleteGame',
   SETTINGS_GET: 'settings:get',
   SETTINGS_UPDATE: 'settings:update',
-  DRILL_EVALUATE_MOVE: 'drill:evaluateMove'
+  DRILL_EVALUATE_MOVE: 'drill:evaluateMove',
+  OPENING_DETECT: 'opening:detect'
 } as const;
 
 export interface AnalyzeRequest {
@@ -100,6 +101,11 @@ export interface DrillEvaluateResponse {
   reason: string;
 }
 
+export interface ReviewCompleteMeta {
+  origin: 'manual' | 'auto';
+  reviewRequestId?: number;
+}
+
 export interface ChessReviewApi {
   getDiagnosticsState: () => Promise<DiagnosticsState>;
   runDbCheck: () => Promise<DbStatus>;
@@ -114,7 +120,9 @@ export interface ChessReviewApi {
   listReviews: () => Promise<SavedReviewListItem[]>;
   loadReview: (reviewId: number) => Promise<SavedReviewRecord | null>;
   onReviewProgress: (listener: (event: ReviewProgressEvent) => void) => () => void;
-  onReviewComplete: (listener: (review: SavedReviewRecord) => void) => () => void;
+  onReviewComplete: (
+    listener: (review: SavedReviewRecord, meta?: ReviewCompleteMeta) => void
+  ) => () => void;
   getAutoReviewStatus: () => Promise<AutoReviewQueueStatus>;
   setAutoReviewPaused: (paused: boolean) => Promise<AutoReviewQueueStatus>;
   retryFailedAutoReviews: () => Promise<AutoReviewQueueStatus>;
@@ -134,4 +142,5 @@ export interface ChessReviewApi {
   getSettings: () => Promise<AppSettings>;
   updateSettings: (next: Partial<AppSettings>) => Promise<AppSettings>;
   evaluateDrillMove: (request: DrillEvaluateRequest) => Promise<DrillEvaluateResponse>;
+  detectOpening: (fens: string[]) => Promise<{ eco: string; name: string }>;
 }

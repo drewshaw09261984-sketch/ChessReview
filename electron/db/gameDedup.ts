@@ -175,6 +175,7 @@ export function computeGameHash(input: {
   date?: string | null;
   result: string;
   pgn: string;
+  canonicalMovetext?: string;
 }): string {
   const normWhite = normalizePlayerName(input.white);
   const normBlack = normalizePlayerName(input.black);
@@ -184,7 +185,10 @@ export function computeGameHash(input: {
     extractPgnHeaderValue(input.pgn, 'Date');
   const normDate = normalizePgnDate(rawDate);
   const normResult = (input.result || extractPgnHeaderValue(input.pgn, 'Result') || '*').trim();
-  const canonicalMovetext = extractCanonicalMovetext(input.pgn);
+  const canonicalMovetext =
+    input.canonicalMovetext !== undefined
+      ? input.canonicalMovetext
+      : extractCanonicalMovetext(input.pgn);
 
   const parts = [normWhite, normBlack, normDate, normResult, canonicalMovetext];
   if (!normDate) {

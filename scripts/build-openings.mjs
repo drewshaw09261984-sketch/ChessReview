@@ -2,9 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Chess } from 'chess.js';
 
-const inputDir =
-  process.argv[2] ||
-  path.resolve('C:/Users/Drew/.gemini/antigravity/brain/fb9b3a99-0ac9-49ee-8edf-56a2f9497ae0/scratch/openings');
+const inputDir = process.argv[2];
+if (!inputDir) {
+  console.error('Usage: node scripts/build-openings.mjs <path-to-lichess-openings-dir>');
+  process.exit(1);
+}
 const outFile = path.resolve('shared/data/openings.json');
 
 export function fenToEpd(fen) {

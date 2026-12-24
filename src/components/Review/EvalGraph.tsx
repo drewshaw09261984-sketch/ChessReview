@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { MoveClass, StoredPositionRow } from '../../../shared/types';
 import { formatEvalBarLabel, scoreToWhiteWinProb } from '../../../shared/winProb';
+import { NotchPlate } from '../Layout/StitchChrome';
 
 export interface EvalGraphPoint {
   ply: number;
@@ -131,24 +132,23 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
     <section
       data-testid="eval-graph"
       data-ply={currentPly}
-      className="eval-graph-card flex min-w-0 flex-col rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
+      className="razor-frame eval-graph-card flex min-w-0 flex-col"
     >
-      <div className="relative grid shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/15 px-3 pt-2 pb-1.5 text-xs">
-        <span className="col-start-2 text-center font-semibold tracking-wider text-cyan-300 uppercase">
-          Eval
-        </span>
-      </div>
-
-      {!hasGraph ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center bg-[#060911]/75 px-2 text-center text-xs text-zinc-500">
-          Run a game review to view the evaluation waveform &amp; blunder markers.
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 px-3 pt-2 pb-2.5">
+        <div className="flex shrink-0 items-start justify-center">
+          <NotchPlate label="EVAL" width={132} fontSize={11.5} letterSpacing={2.2} />
         </div>
-      ) : (
-        <div
-          ref={graphRef}
-          data-testid="eval-graph-plot"
-          className="relative min-h-0 w-full flex-1 overflow-hidden bg-[#060911]/90"
-        >
+
+        {!hasGraph ? (
+          <div className="eval-chart-box flex min-h-0 flex-1 items-center justify-center px-2 text-center text-xs text-zinc-500">
+            Run a game review to view the evaluation waveform &amp; blunder markers.
+          </div>
+        ) : (
+          <div
+            ref={graphRef}
+            data-testid="eval-graph-plot"
+            className="eval-chart-box min-h-0 w-full flex-1"
+          >
           <svg
             ref={svgRef}
             viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
@@ -237,7 +237,8 @@ export function EvalGraph({ positions, currentPly, onSelectPly }: EvalGraphProps
             )}
           </svg>
         </div>
-      )}
+        )}
+      </div>
     </section>
   );
 }

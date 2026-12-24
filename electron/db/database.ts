@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { Chess } from 'chess.js';
-import { createEmptyMoveClassCounts, getGamePhase } from '../../shared/accuracy';
+import { computeGameAccuracy, createEmptyMoveClassCounts, getGamePhase } from '../../shared/accuracy';
 import { CLASSIFIER_VERSION, gradeGamePositions } from '../../shared/classifier';
 import { estimateElo, extractPgnEloRatings } from '../../shared/elo';
+import { lookupOpeningByFen } from '../../shared/openings';
 import { displayPlayerName, normalizePlayerName } from '../../shared/playerIdentity';
 import { classifyTimeControl } from '../../shared/timeControl';
+import { scoreToWhiteWinProb } from '../../shared/winProb';
 import {
   DEFAULT_APPEARANCE_SETTINGS,
   isAppThemeId,
@@ -44,6 +46,7 @@ export interface UpsertGameInput {
   opening: string;
   playedAt: string;
   sourceGameUrl?: string | null;
+  canonicalMovetext?: string;
 }
 
 export interface ImportGamesResult {
@@ -118,6 +121,9 @@ interface ReviewDbRow {
   white_acc: number;
   black_acc: number;
   created_at: string;
+  summary_json?: string | null;
+  white_moves?: number | null;
+  black_moves?: number | null;
 }
 
 interface PositionDbRow {
@@ -132,7 +138,12 @@ interface PositionDbRow {
   accuracy: number | null;
 }
 
-function inferTerminalFromFen(fen: string): TerminalState | null {
+function inferTerminalFromFen(fen: string, bestScore?: Score): TerminalState | null {
+  if (bestScore) {
+    // Non-zero cp or non-zero mate can never be a terminal position.
+    if ('cp' in bestScore && bestScore.cp !== 0) return null;
+    if ('mate' in bestScore && bestScore.mate !== 0) return null;
+  }
   try {
     const chess = new Chess(fen);
     if (!chess.isGameOver()) return null;
@@ -151,17 +162,30 @@ function inferTerminalFromFen(fen: string): TerminalState | null {
   }
 }
 
+function inferTerminalFast(fen: string, bestScore: Score): TerminalState | null {
+  if ('mate' in bestScore && bestScore.mate === 0) {
+    const parts = fen.split(' ');
+    const sideToMove = parts[1];
+    return {
+      outcome: 'checkmate',
+      winner: sideToMove === 'w' ? 'b' : 'w'
+    };
+  }
+  return null;
+}
+
 export class AppDatabase {
   private readonly dbPath: string;
   private readonly db: Database.Database;
   private preExistingDuplicateCount = 0;
-  private reviewedStatsCache: ReviewedGameStatsInput[] | null = null;
+  private reviewedStatsByReviewId = new Map<number, ReviewedGameStatsInput>();
 
   constructor(userDataDir: string, fileName: string = 'chess-review.db') {
     fs.mkdirSync(userDataDir, { recursive: true });
     this.dbPath = path.join(userDataDir, fileName);
     this.db = new Database(this.dbPath);
     this.db.pragma('journal_mode = WAL');
+    this.db.pragma('synchronous = NORMAL');
     this.db.pragma('foreign_keys = ON');
     this.migrate();
   }
@@ -179,9 +203,13 @@ export class AppDatabase {
     return this.preExistingDuplicateCount;
   }
 
-  private getGameColumns(): Set<string> {
-    const cols = this.db.pragma('table_info(games)') as Array<{ name: string }>;
+  private getTableColumns(tableName: string): Set<string> {
+    const cols = this.db.pragma(`table_info(${tableName})`) as Array<{ name: string }>;
     return new Set(cols.map((c) => c.name));
+  }
+
+  private getGameColumns(): Set<string> {
+    return this.getTableColumns('games');
   }
 
   private migrate(): void {
@@ -339,6 +367,65 @@ export class AppDatabase {
       });
       migrateV2();
     }
+
+    if (this.getUserVersion() < 3) {
+      const migrateV3 = this.db.transaction(() => {
+        const gameCols = this.getTableColumns('games');
+        if (!gameCols.has('white_elo')) {
+          this.db.exec('ALTER TABLE games ADD COLUMN white_elo INTEGER');
+        }
+        if (!gameCols.has('black_elo')) {
+          this.db.exec('ALTER TABLE games ADD COLUMN black_elo INTEGER');
+        }
+        if (!gameCols.has('time_control')) {
+          this.db.exec("ALTER TABLE games ADD COLUMN time_control TEXT NOT NULL DEFAULT 'unknown'");
+        }
+
+        const reviewCols = this.getTableColumns('reviews');
+        if (!reviewCols.has('summary_json')) {
+          this.db.exec('ALTER TABLE reviews ADD COLUMN summary_json TEXT');
+        }
+        if (!reviewCols.has('white_moves')) {
+          this.db.exec('ALTER TABLE reviews ADD COLUMN white_moves INTEGER');
+        }
+        if (!reviewCols.has('black_moves')) {
+          this.db.exec('ALTER TABLE reviews ADD COLUMN black_moves INTEGER');
+        }
+
+        // Backfill precomputed Elo ratings and time control for existing games
+        const allGames = this.db
+          .prepare('SELECT id, pgn FROM games')
+          .all() as Array<{ id: number; pgn: string }>;
+        const updateGameMeta = this.db.prepare(
+          'UPDATE games SET white_elo = ?, black_elo = ?, time_control = ? WHERE id = ?'
+        );
+        for (const g of allGames) {
+          const ratings = extractPgnEloRatings(g.pgn);
+          const tc = classifyTimeControl(g.pgn);
+          updateGameMeta.run(ratings.white, ratings.black, tc, g.id);
+        }
+
+        // Backfill precomputed move counts on existing reviews
+        this.db.exec(`
+          UPDATE reviews
+          SET
+            white_moves = (SELECT COUNT(*) FROM positions p WHERE p.review_id = reviews.id AND p.ply > 0 AND p.ply % 2 = 1),
+            black_moves = (SELECT COUNT(*) FROM positions p WHERE p.review_id = reviews.id AND p.ply > 0 AND p.ply % 2 = 0)
+          WHERE white_moves IS NULL OR black_moves IS NULL;
+
+          CREATE INDEX IF NOT EXISTS idx_reviews_game_id_id ON reviews(game_id, id DESC);
+          PRAGMA user_version = 3;
+        `);
+      });
+      migrateV3();
+    }
+  }
+
+  getReviewCount(): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM reviews')
+      .get() as { cnt: number } | undefined;
+    return row?.cnt ?? 0;
   }
 
   runHealthCheck(): DbStatus {
@@ -505,14 +592,17 @@ export class AppDatabase {
       black: input.black,
       date: input.playedAt || null,
       result: input.result,
-      pgn: input.pgn
+      pgn: input.pgn,
+      canonicalMovetext: input.canonicalMovetext
     });
     const sourceGameUrl = extractCanonicalSourceGameUrl(input.pgn, input.sourceGameUrl);
+    const ratings = extractPgnEloRatings(input.pgn);
+    const timeControl = classifyTimeControl(input.pgn);
 
     this.db
       .prepare(
-        `INSERT INTO games (source, source_id, pgn, white, black, result, eco, opening, played_at, game_hash, source_game_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO games (source, source_id, pgn, white, black, result, eco, opening, played_at, game_hash, source_game_url, white_elo, black_elo, time_control)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(source, source_id) DO UPDATE SET
            pgn = excluded.pgn,
            white = excluded.white,
@@ -522,7 +612,10 @@ export class AppDatabase {
            opening = CASE WHEN excluded.opening <> '' THEN excluded.opening ELSE games.opening END,
            played_at = CASE WHEN excluded.played_at <> '' THEN excluded.played_at ELSE games.played_at END,
            game_hash = excluded.game_hash,
-           source_game_url = COALESCE(excluded.source_game_url, games.source_game_url)`
+           source_game_url = COALESCE(excluded.source_game_url, games.source_game_url),
+           white_elo = excluded.white_elo,
+           black_elo = excluded.black_elo,
+           time_control = excluded.time_control`
       )
       .run(
         input.source,
@@ -535,7 +628,10 @@ export class AppDatabase {
         input.opening,
         input.playedAt,
         gameHash,
-        sourceGameUrl
+        sourceGameUrl,
+        ratings.white,
+        ratings.black,
+        timeControl
       );
 
     const row = this.db
@@ -546,18 +642,20 @@ export class AppDatabase {
   }
 
   saveReview(input: SaveReviewInput): SavedReviewRecord {
-    const reviewId = this.db.transaction(() => {
+    const saved = this.db.transaction(() => {
       let gameId = input.gameId;
       let pgn: string;
+      let preloadedGameRow: GameDbRow | undefined;
       if (gameId !== undefined) {
         const existing = this.db
-          .prepare('SELECT id, pgn FROM games WHERE id = ?')
-          .get(gameId) as { id: number; pgn: string } | undefined;
+          .prepare('SELECT * FROM games WHERE id = ?')
+          .get(gameId) as GameDbRow | undefined;
         if (!existing) {
           throw new Error(`Cannot save review: game ${gameId} was not found.`);
         }
         gameId = existing.id;
         pgn = existing.pgn;
+        preloadedGameRow = existing;
       } else {
         pgn = input.game.pgn;
       }
@@ -577,8 +675,8 @@ export class AppDatabase {
       }
 
       const insertReview = this.db.prepare(
-        `INSERT INTO reviews (game_id, engine, nodes, classifier_version, white_acc, black_acc)
-         VALUES (?, ?, ?, ?, ?, ?)`
+        `INSERT INTO reviews (game_id, engine, nodes, classifier_version, white_acc, black_acc, summary_json, white_moves, black_moves)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const info = insertReview.run(
         gameId,
@@ -586,7 +684,10 @@ export class AppDatabase {
         input.nodes,
         CLASSIFIER_VERSION,
         summary.white.accuracy,
-        summary.black.accuracy
+        summary.black.accuracy,
+        JSON.stringify(summary),
+        summary.white.moveCount,
+        summary.black.moveCount
       );
 
       const createdReviewId = Number(info.lastInsertRowid);
@@ -631,15 +732,30 @@ export class AppDatabase {
           gameId
         );
 
-      return createdReviewId;
+      const finalGameRow =
+        (this.db.prepare('SELECT * FROM games WHERE id = ?').get(gameId) as GameDbRow | undefined) ??
+        preloadedGameRow!;
+      const reviewRow = this.db
+        .prepare('SELECT created_at FROM reviews WHERE id = ?')
+        .get(createdReviewId) as { created_at: string };
+
+      const record: SavedReviewRecord = {
+        id: createdReviewId,
+        gameId,
+        game: mapGameRow(finalGameRow),
+        engine: input.engine,
+        nodes: input.nodes,
+        classifierVersion: CLASSIFIER_VERSION,
+        whiteAcc: summary.white.accuracy,
+        blackAcc: summary.black.accuracy,
+        summary,
+        positions: gradedPositions,
+        createdAt: reviewRow.created_at
+      };
+      return record;
     })();
 
-    this.reviewedStatsCache = null;
-
-    const saved = this.getReviewById(reviewId);
-    if (!saved) {
-      throw new Error(`Failed to reload saved review ${reviewId}`);
-    }
+    this.reviewedStatsByReviewId.delete(saved.id);
     return saved;
   }
 
@@ -685,12 +801,12 @@ export class AppDatabase {
   }
 
   getReviewById(reviewId: number): SavedReviewRecord | null {
-    const saved = this.loadReviewRecord(reviewId);
+    const saved = this.loadReviewRecord(reviewId, true);
     if (!saved) return null;
     return saved.classifierVersion === CLASSIFIER_VERSION ? saved : this.regradeReview(reviewId);
   }
 
-  private loadReviewRecord(reviewId: number): SavedReviewRecord | null {
+  private loadReviewRecord(reviewId: number, skipRegradeCompute = false): SavedReviewRecord | null {
     const reviewRow = this.db
       .prepare('SELECT * FROM reviews WHERE id = ?')
       .get(reviewId) as ReviewDbRow | undefined;
@@ -705,23 +821,66 @@ export class AppDatabase {
       .prepare('SELECT * FROM positions WHERE review_id = ? ORDER BY ply ASC')
       .all(reviewId) as PositionDbRow[];
 
-    const rawPositions: PositionAnalysisRecord[] = posRows.map((row) => ({
-      ply: row.ply,
-      fen: row.fen,
-      moveUci: row.move_uci,
-      bestScore: JSON.parse(row.best_score) as Score,
-      bestPv: JSON.parse(row.best_pv) as string[],
-      secondScore: row.second_score ? (JSON.parse(row.second_score) as Score) : null,
-      terminal: inferTerminalFromFen(row.fen)
-    }));
-
-    const { summary } = gradeGamePositions(rawPositions, extractPgnEloRatings(gameRow.pgn));
+    const rawPositions: PositionAnalysisRecord[] = posRows.map((row) => {
+      const bestScore = JSON.parse(row.best_score) as Score;
+      return {
+        ply: row.ply,
+        fen: row.fen,
+        moveUci: row.move_uci,
+        bestScore,
+        bestPv: JSON.parse(row.best_pv) as string[],
+        secondScore: row.second_score ? (JSON.parse(row.second_score) as Score) : null,
+        terminal: inferTerminalFromFen(row.fen, bestScore)
+      };
+    });
 
     const storedPositions = posRows.map((row, idx) => ({
       ...rawPositions[idx]!,
       classification: (row.class as MoveClass | null) ?? null,
       accuracy: row.accuracy
     }));
+
+    let summary: SavedReviewRecord['summary'] | null = null;
+    if (reviewRow.classifier_version === CLASSIFIER_VERSION && reviewRow.summary_json) {
+      try {
+        summary = JSON.parse(reviewRow.summary_json) as SavedReviewRecord['summary'];
+      } catch {
+        summary = null;
+      }
+    }
+
+    if (!summary) {
+      if (skipRegradeCompute && reviewRow.classifier_version !== CLASSIFIER_VERSION) {
+        // Caller will immediately regrade; avoid running gradeGamePositions twice.
+        summary = {
+          eco: gameRow.eco,
+          opening: gameRow.opening,
+          white: {
+            accuracy: reviewRow.white_acc,
+            eloEstimate: null,
+            moveCount: reviewRow.white_moves ?? 0,
+            phaseAccuracy: { opening: null, middlegame: null, endgame: null },
+            counts: createEmptyMoveClassCounts()
+          },
+          black: {
+            accuracy: reviewRow.black_acc,
+            eloEstimate: null,
+            moveCount: reviewRow.black_moves ?? 0,
+            phaseAccuracy: { opening: null, middlegame: null, endgame: null },
+            counts: createEmptyMoveClassCounts()
+          }
+        };
+      } else {
+        summary = gradeGamePositions(rawPositions, extractPgnEloRatings(gameRow.pgn)).summary;
+        if (reviewRow.classifier_version === CLASSIFIER_VERSION) {
+          this.db
+            .prepare(
+              'UPDATE reviews SET summary_json = ?, white_moves = ?, black_moves = ? WHERE id = ?'
+            )
+            .run(JSON.stringify(summary), summary.white.moveCount, summary.black.moveCount, reviewId);
+        }
+      }
+    }
 
     return {
       id: reviewRow.id,
@@ -739,7 +898,7 @@ export class AppDatabase {
   }
 
   regradeReview(reviewId: number): SavedReviewRecord | null {
-    const existing = this.loadReviewRecord(reviewId);
+    const existing = this.loadReviewRecord(reviewId, true);
     if (!existing) return null;
 
     const { gradedPositions, summary } = gradeGamePositions(
@@ -750,9 +909,17 @@ export class AppDatabase {
     this.db.transaction(() => {
       this.db
         .prepare(
-          'UPDATE reviews SET classifier_version = ?, white_acc = ?, black_acc = ? WHERE id = ?'
+          'UPDATE reviews SET classifier_version = ?, white_acc = ?, black_acc = ?, summary_json = ?, white_moves = ?, black_moves = ? WHERE id = ?'
         )
-        .run(CLASSIFIER_VERSION, summary.white.accuracy, summary.black.accuracy, reviewId);
+        .run(
+          CLASSIFIER_VERSION,
+          summary.white.accuracy,
+          summary.black.accuracy,
+          JSON.stringify(summary),
+          summary.white.moveCount,
+          summary.black.moveCount,
+          reviewId
+        );
 
       const updatePos = this.db.prepare(
         'UPDATE positions SET class = ?, accuracy = ? WHERE review_id = ? AND ply = ?'
@@ -762,8 +929,15 @@ export class AppDatabase {
       }
     })();
 
-    this.reviewedStatsCache = null;
-    return this.loadReviewRecord(reviewId);
+    this.reviewedStatsByReviewId.delete(reviewId);
+    return {
+      ...existing,
+      classifierVersion: CLASSIFIER_VERSION,
+      whiteAcc: summary.white.accuracy,
+      blackAcc: summary.black.accuracy,
+      summary,
+      positions: gradedPositions
+    };
   }
 
   importGames(items: readonly UpsertGameInput[]): ImportGamesResult {
@@ -784,9 +958,10 @@ export class AppDatabase {
       'SELECT * FROM games WHERE game_hash = ? LIMIT 1'
     );
     const insertStmt = this.db.prepare(
-      `INSERT INTO games (source, source_id, pgn, white, black, result, eco, opening, played_at, game_hash, source_game_url, review_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
+      `INSERT INTO games (source, source_id, pgn, white, black, result, eco, opening, played_at, game_hash, source_game_url, white_elo, black_elo, time_control, review_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
     );
+    const selectByIdStmt = this.db.prepare('SELECT * FROM games WHERE id = ?');
 
     const seenHashesInBatch = new Set<string>();
     const seenUrlsInBatch = new Set<string>();
@@ -798,7 +973,8 @@ export class AppDatabase {
           black: item.black,
           date: item.playedAt || null,
           result: item.result,
-          pgn: item.pgn
+          pgn: item.pgn,
+          canonicalMovetext: item.canonicalMovetext
         });
         const sourceGameUrl = extractCanonicalSourceGameUrl(item.pgn, item.sourceGameUrl);
 
@@ -832,6 +1008,8 @@ export class AppDatabase {
           continue;
         }
 
+        const ratings = extractPgnEloRatings(item.pgn);
+        const timeControl = classifyTimeControl(item.pgn);
         const info = insertStmt.run(
           item.source,
           item.sourceId,
@@ -843,10 +1021,13 @@ export class AppDatabase {
           item.opening,
           item.playedAt,
           gameHash,
-          sourceGameUrl
+          sourceGameUrl,
+          ratings.white,
+          ratings.black,
+          timeControl
         );
         const newId = Number(info.lastInsertRowid);
-        const insertedRow = this.db.prepare('SELECT * FROM games WHERE id = ?').get(newId) as GameDbRow;
+        const insertedRow = selectByIdStmt.get(newId) as GameDbRow;
 
         seenHashesInBatch.add(gameHash);
         if (sourceGameUrl) seenUrlsInBatch.add(sourceGameUrl);
@@ -871,11 +1052,10 @@ export class AppDatabase {
     const rows = this.db
       .prepare(
         `SELECT
-           g.id, g.source, g.source_id, g.pgn, g.white, g.black, g.result, g.eco, g.opening, g.played_at,
+           g.id, g.source, g.source_id, g.white, g.black, g.result, g.eco, g.opening, g.played_at,
            g.source_game_url, g.review_status, g.review_depth, g.reviewed_at, g.review_error,
-           r.id AS latest_review_id, r.white_acc, r.black_acc,
-           (SELECT COUNT(*) FROM positions p WHERE p.review_id = r.id AND p.ply > 0 AND p.ply % 2 = 1) AS white_moves,
-           (SELECT COUNT(*) FROM positions p WHERE p.review_id = r.id AND p.ply > 0 AND p.ply % 2 = 0) AS black_moves
+           g.white_elo, g.black_elo, g.time_control,
+           r.id AS latest_review_id, r.white_acc, r.black_acc, r.white_moves, r.black_moves
          FROM games g
          LEFT JOIN reviews r ON r.id = (
            SELECT r2.id FROM reviews r2 WHERE r2.game_id = g.id ORDER BY r2.id DESC LIMIT 1
@@ -886,7 +1066,6 @@ export class AppDatabase {
       id: number;
       source: string;
       source_id: string;
-      pgn: string;
       white: string;
       black: string;
       result: string;
@@ -898,6 +1077,9 @@ export class AppDatabase {
       review_depth: number | null;
       reviewed_at: string | null;
       review_error: string | null;
+      white_elo: number | null;
+      black_elo: number | null;
+      time_control: string | null;
       latest_review_id: number | null;
       white_acc: number | null;
       black_acc: number | null;
@@ -906,7 +1088,7 @@ export class AppDatabase {
     }>;
 
     return rows.map((row) => {
-      const ratings = extractPgnEloRatings(row.pgn);
+      const ratings = { white: row.white_elo ?? null, black: row.black_elo ?? null };
       const whiteMoves = row.white_moves ?? 0;
       const blackMoves = row.black_moves ?? 0;
       const totalGameMoves = Math.ceil((whiteMoves + blackMoves) / 2);
@@ -920,6 +1102,15 @@ export class AppDatabase {
           : row.latest_review_id !== null
             ? 'complete'
             : 'pending';
+      const rawTc = row.time_control;
+      const timeControl =
+        rawTc === 'bullet' ||
+        rawTc === 'blitz' ||
+        rawTc === 'rapid' ||
+        rawTc === 'classical' ||
+        rawTc === 'unknown'
+          ? rawTc
+          : 'unknown';
 
       return {
         id: row.id,
@@ -957,7 +1148,7 @@ export class AppDatabase {
         reviewedAt: row.reviewed_at ?? null,
         reviewError: row.review_error ?? null,
         sourceGameUrl: row.source_game_url ?? null,
-        timeControl: classifyTimeControl(row.pgn)
+        timeControl
       };
     });
   }
@@ -981,14 +1172,18 @@ export class AppDatabase {
   }
 
   deleteGame(gameId: number): boolean {
-    const deleted = this.db.transaction(() => {
+    const deletedReviewIds = this.db.transaction(() => {
+      const reviewIds = this.db
+        .prepare('SELECT id FROM reviews WHERE game_id = ?')
+        .all(gameId) as Array<{ id: number }>;
       const result = this.db.prepare('DELETE FROM games WHERE id = ?').run(gameId);
-      return result.changes === 1;
+      return result.changes === 1 ? reviewIds.map((r) => r.id) : null;
     })();
-    if (deleted) {
-      this.reviewedStatsCache = null;
+    if (deletedReviewIds === null) return false;
+    for (const rid of deletedReviewIds) {
+      this.reviewedStatsByReviewId.delete(rid);
     }
-    return deleted;
+    return true;
   }
 
   resetOrphanedReviews(): number {
@@ -1069,13 +1264,10 @@ export class AppDatabase {
   }
 
   /**
-   * Efficiently loads reviewed game stats inputs (cached until a review saves/regrades or a game is deleted).
+   * Fast per-review cached loader for Overall Player Stats.
+   * Reads stored classifications, accuracies, and scores directly without instantiating chess.js.
    */
   getReviewedGamesForStats(): ReviewedGameStatsInput[] {
-    if (this.reviewedStatsCache) {
-      return this.reviewedStatsCache;
-    }
-
     const rows = this.db
       .prepare(
         `SELECT
@@ -1102,35 +1294,49 @@ export class AppDatabase {
       black_acc: number;
     }>;
 
+    const activeReviewIds = new Set<number>();
+    for (const row of rows) activeReviewIds.add(row.review_id);
+    for (const cachedId of this.reviewedStatsByReviewId.keys()) {
+      if (!activeReviewIds.has(cachedId)) {
+        this.reviewedStatsByReviewId.delete(cachedId);
+      }
+    }
+
     const posStmt = this.db.prepare(
-      'SELECT ply, fen, move_uci, best_score, best_pv, second_score, class, accuracy FROM positions WHERE review_id = ? ORDER BY ply ASC'
+      'SELECT ply, fen, best_score, class, accuracy FROM positions WHERE review_id = ? ORDER BY ply ASC'
     );
 
     const results: ReviewedGameStatsInput[] = [];
 
     for (const row of rows) {
+      const cached = this.reviewedStatsByReviewId.get(row.review_id);
+      if (cached) {
+        results.push(cached);
+        continue;
+      }
+
       const posRows = posStmt.all(row.review_id) as Array<{
         ply: number;
         fen: string;
-        move_uci: string | null;
         best_score: string;
-        best_pv: string;
-        second_score: string | null;
         class: string | null;
         accuracy: number | null;
       }>;
 
-      const rawPositions: PositionAnalysisRecord[] = posRows.map((p) => ({
-        ply: p.ply,
-        fen: p.fen,
-        moveUci: p.move_uci,
-        bestScore: JSON.parse(p.best_score) as Score,
-        bestPv: JSON.parse(p.best_pv) as string[],
-        secondScore: p.second_score ? (JSON.parse(p.second_score) as Score) : null,
-        terminal: inferTerminalFromFen(p.fen)
-      }));
-
-      const { summary } = gradeGamePositions(rawPositions, extractPgnEloRatings(row.pgn));
+      const parsedScores: Score[] = new Array(posRows.length);
+      const whiteWinProbsByPly: number[] = new Array(posRows.length);
+      for (let i = 0; i < posRows.length; i++) {
+        const p = posRows[i]!;
+        let score: Score;
+        try {
+          score = JSON.parse(p.best_score) as Score;
+        } catch {
+          score = { cp: 0 };
+        }
+        parsedScores[i] = score;
+        const terminal = inferTerminalFast(p.fen, score);
+        whiteWinProbsByPly[i] = scoreToWhiteWinProb(score, terminal);
+      }
 
       const emptyPhaseCounts = () => ({
         opening: { moves: 0, blunders: 0, mistakes: 0, misses: 0, cpLossSum: 0, cpLossCount: 0 },
@@ -1138,68 +1344,171 @@ export class AppDatabase {
         endgame: { moves: 0, blunders: 0, mistakes: 0, misses: 0, cpLossSum: 0, cpLossCount: 0 }
       });
 
+      const emptyPhaseBuckets = (): Record<GamePhase, Array<{ plyIndex: number; accuracy: number }>> => ({
+        opening: [],
+        middlegame: [],
+        endgame: []
+      });
+
       const whitePhaseCounts = emptyPhaseCounts();
       const blackPhaseCounts = emptyPhaseCounts();
+      const whitePhaseBuckets = emptyPhaseBuckets();
+      const blackPhaseBuckets = emptyPhaseBuckets();
       const whiteCounts = createEmptyMoveClassCounts();
       const blackCounts = createEmptyMoveClassCounts();
+      let whiteMoveCount = 0;
+      let blackMoveCount = 0;
+
+      let eco = row.eco;
+      let opening = row.opening;
+      const needOpeningLookup = !eco && !opening;
 
       for (let i = 1; i < posRows.length; i++) {
-        const before = rawPositions[i - 1];
+        const before = posRows[i - 1]!;
         const curr = posRows[i]!;
-        if (!before) continue;
+        const beforeScore = parsedScores[i - 1]!;
+        const afterScore = parsedScores[i]!;
         const isWhiteMove = curr.ply % 2 === 1;
         const phase: GamePhase = getGamePhase(before.fen, curr.ply);
         const cls = (curr.class as MoveClass | null) ?? null;
+        const acc = typeof curr.accuracy === 'number' && Number.isFinite(curr.accuracy) ? curr.accuracy : 0;
+
+        if (needOpeningLookup && curr.ply <= 32) {
+          const hit = lookupOpeningByFen(curr.fen);
+          if (hit) {
+            eco = hit.eco;
+            opening = hit.name;
+          }
+        }
 
         const targetCounts = isWhiteMove ? whiteCounts : blackCounts;
         const targetPhase = isWhiteMove ? whitePhaseCounts[phase] : blackPhaseCounts[phase];
+        const targetBucket = isWhiteMove ? whitePhaseBuckets[phase] : blackPhaseBuckets[phase];
         targetPhase.moves += 1;
+        targetBucket.push({ plyIndex: curr.ply, accuracy: acc });
 
-        if (cls) {
+        if (isWhiteMove) whiteMoveCount++;
+        else blackMoveCount++;
+
+        if (cls && cls in targetCounts) {
           targetCounts[cls] += 1;
           if (cls === 'blunder') targetPhase.blunders += 1;
           else if (cls === 'mistake') targetPhase.mistakes += 1;
           else if (cls === 'miss') targetPhase.misses += 1;
         }
 
-        // Compute centipawn loss when both before and after scores are centipawn values
-        const afterScore = rawPositions[i]?.bestScore;
-        if (afterScore && 'cp' in before.bestScore && 'cp' in afterScore) {
+        if ('cp' in beforeScore && 'cp' in afterScore) {
           const loss = isWhiteMove
-            ? Math.max(0, before.bestScore.cp - afterScore.cp)
-            : Math.max(0, afterScore.cp - before.bestScore.cp);
+            ? Math.max(0, beforeScore.cp - afterScore.cp)
+            : Math.max(0, afterScore.cp - beforeScore.cp);
           targetPhase.cpLossSum += Math.min(1000, loss);
           targetPhase.cpLossCount += 1;
         }
       }
 
-      results.push({
+      const ratings = extractPgnEloRatings(row.pgn);
+      const totalGameMoves = Math.ceil((whiteMoveCount + blackMoveCount) / 2);
+
+      const phaseAcc = (bucket: ReadonlyArray<{ plyIndex: number; accuracy: number }>): number | null => {
+        if (bucket.length === 0) return null;
+        return computeGameAccuracy(whiteWinProbsByPly, bucket);
+      };
+
+      const item: ReviewedGameStatsInput = {
         gameId: row.game_id,
         reviewId: row.review_id,
         white: row.white,
         black: row.black,
         result: row.result,
-        eco: row.eco || summary.eco,
-        opening: row.opening || summary.opening,
+        eco,
+        opening: opening || 'Unclassified Opening',
         playedAt: row.played_at,
         timeControl: classifyTimeControl(row.pgn),
         whiteAcc: row.white_acc,
         blackAcc: row.black_acc,
-        whiteMoveCount: summary.white.moveCount,
-        blackMoveCount: summary.black.moveCount,
-        whiteEloEstimate: summary.white.eloEstimate,
-        blackEloEstimate: summary.black.eloEstimate,
-        whiteCounts: summary.white.moveCount > 0 ? summary.white.counts : whiteCounts,
-        blackCounts: summary.black.moveCount > 0 ? summary.black.counts : blackCounts,
-        whitePhaseAcc: summary.white.phaseAccuracy,
-        blackPhaseAcc: summary.black.phaseAccuracy,
+        whiteMoveCount,
+        blackMoveCount,
+        whiteEloEstimate: estimateElo(row.white_acc, whiteMoveCount, {
+          playerElo: ratings.white,
+          opponentElo: ratings.black,
+          totalGameMoves,
+          opponentAccuracy: row.black_acc
+        }),
+        blackEloEstimate: estimateElo(row.black_acc, blackMoveCount, {
+          playerElo: ratings.black,
+          opponentElo: ratings.white,
+          totalGameMoves,
+          opponentAccuracy: row.white_acc
+        }),
+        whiteCounts,
+        blackCounts,
+        whitePhaseAcc: {
+          opening: phaseAcc(whitePhaseBuckets.opening),
+          middlegame: phaseAcc(whitePhaseBuckets.middlegame),
+          endgame: phaseAcc(whitePhaseBuckets.endgame)
+        },
+        blackPhaseAcc: {
+          opening: phaseAcc(blackPhaseBuckets.opening),
+          middlegame: phaseAcc(blackPhaseBuckets.middlegame),
+          endgame: phaseAcc(blackPhaseBuckets.endgame)
+        },
         whitePhaseCounts,
         blackPhaseCounts
-      });
+      };
+
+      this.reviewedStatsByReviewId.set(row.review_id, item);
+      results.push(item);
     }
 
-    this.reviewedStatsCache = results;
     return results;
+  }
+
+  /**
+   * Lightweight game coverage query for Overall Player Stats (avoids position COUNT subqueries).
+   */
+  listGamesForStatsCoverage(): Array<{
+    id: number;
+    white: string;
+    black: string;
+    result: string;
+    playedAt: string;
+    timeControl: ReturnType<typeof classifyTimeControl>;
+    reviewStatus: ReviewStatus;
+  }> {
+    const rows = this.db
+      .prepare('SELECT id, white, black, result, played_at, time_control, review_status FROM games ORDER BY id DESC')
+      .all() as Array<{
+      id: number;
+      white: string;
+      black: string;
+      result: string;
+      played_at: string;
+      time_control: string | null;
+      review_status: string | null;
+    }>;
+
+    return rows.map((row) => ({
+      id: row.id,
+      white: row.white,
+      black: row.black,
+      result: row.result,
+      playedAt: row.played_at,
+      timeControl:
+        row.time_control === 'bullet' ||
+        row.time_control === 'blitz' ||
+        row.time_control === 'rapid' ||
+        row.time_control === 'classical' ||
+        row.time_control === 'unknown'
+          ? row.time_control
+          : 'unknown',
+      reviewStatus:
+        row.review_status === 'pending' ||
+        row.review_status === 'reviewing' ||
+        row.review_status === 'complete' ||
+        row.review_status === 'error'
+          ? row.review_status
+          : 'pending'
+    }));
   }
 
   close(): void {

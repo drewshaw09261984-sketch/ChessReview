@@ -1,6 +1,7 @@
 import { CheckCircle2, HelpCircle, RotateCcw, Target, X } from 'lucide-react';
 import type { RetryTarget } from '../../../shared/retryDrill';
 import { MoveBadge } from '../Board/MoveBadge';
+import { NotchPlate } from '../Layout/StitchChrome';
 
 export interface ActiveDrillState {
   playerColor: 'w' | 'b';
@@ -40,34 +41,33 @@ export function RetryDrillPanel({
     return (
       <section
         data-testid="retry-drill-panel"
-        className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
+        className="razor-frame"
       >
-        <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/15 pb-1.5 text-xs">
-          <span className="col-start-2 inline-flex items-center gap-1.5 font-semibold tracking-wider text-cyan-300 uppercase">
-            <Target className="h-3.5 w-3.5" />
-            Retry Mistakes
-          </span>
-        </div>
+        <div className="flex flex-col gap-2 px-3 pt-2 pb-3">
+          <div className="flex items-start justify-center">
+            <NotchPlate label="RETRY MISTAKES" width={188} fontSize={10.5} letterSpacing={1.8} />
+          </div>
 
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          <button
-            type="button"
-            data-testid="start-drill-white"
-            disabled={whiteMistakeCount === 0}
-            onClick={() => onStartDrill('w')}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-cyan-400/30 bg-[#060911]/85 px-3 py-1.5 font-semibold text-zinc-100 transition hover:border-cyan-300 disabled:opacity-40"
-          >
-            ⬜ Drill White ({whiteMistakeCount})
-          </button>
-          <button
-            type="button"
-            data-testid="start-drill-black"
-            disabled={blackMistakeCount === 0}
-            onClick={() => onStartDrill('b')}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-cyan-400/30 bg-[#060911]/85 px-3 py-1.5 font-semibold text-zinc-100 transition hover:border-cyan-300 disabled:opacity-40"
-          >
-            ⬛ Drill Black ({blackMistakeCount})
-          </button>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <button
+              type="button"
+              data-testid="start-drill-white"
+              disabled={whiteMistakeCount === 0}
+              onClick={() => onStartDrill('w')}
+              className="stitch-ctrl-btn py-2"
+            >
+              ⬜ Drill White ({whiteMistakeCount})
+            </button>
+            <button
+              type="button"
+              data-testid="start-drill-black"
+              disabled={blackMistakeCount === 0}
+              onClick={() => onStartDrill('b')}
+              className="stitch-ctrl-btn py-2"
+            >
+              ⬛ Drill Black ({blackMistakeCount})
+            </button>
+          </div>
         </div>
       </section>
     );

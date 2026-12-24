@@ -3,6 +3,7 @@ import { ArrowUp, ChevronDown, ChevronRight, GitBranch, Trash2 } from 'lucide-re
 import { findNode, getPathToNode } from '../../../shared/moveTree';
 import { type MoveNode } from '../../../shared/types';
 import { MoveBadge } from '../Board/MoveBadge';
+import { NotchPlate } from '../Layout/StitchChrome';
 
 interface MoveListProps {
   root: MoveNode;
@@ -295,24 +296,23 @@ export function MoveList({
     <div
       data-testid="move-list"
       data-current-ply={ply}
-      className="flex h-full flex-col rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
+      className="razor-frame flex h-full flex-col"
     >
-      <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/20 pb-2">
-        <span className="col-start-2 text-center text-xs font-semibold tracking-wider text-cyan-300 uppercase">
-          Move Tree
-        </span>
-      </div>
-
-      {rows.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-cyan-400/20 bg-[#060911]/60 p-6 text-center text-xs text-zinc-500">
-          Play a move on the board by dragging or clicking pieces to start building the move tree.
+      <div className="flex h-full min-h-0 flex-1 flex-col gap-2 px-3 pt-2 pb-3">
+        <div className="flex shrink-0 items-start justify-center">
+          <NotchPlate label="MOVE TREE" width={168} fontSize={11.5} letterSpacing={2.0} />
         </div>
-      ) : (
-        <div className="flex-1 space-y-1 overflow-y-auto pr-1">
-          {rows.map((row) => (
-            <div key={`${row.moveNumber}-${row.white?.id ?? row.black?.id ?? 'row'}`}>
-              <div className="move-tree-row grid items-center gap-1 rounded-md px-1 py-0.5 text-xs hover:bg-white/[0.03]">
-                <span className="font-mono text-[11px] text-zinc-500">{row.moveNumber}.</span>
+
+        {rows.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center border border-dashed border-slate-800 bg-[#06090e] p-6 text-center text-xs text-zinc-500">
+            Play a move on the board by dragging or clicking pieces to start building the move tree.
+          </div>
+        ) : (
+          <div className="flex-1 space-y-0.5 overflow-y-auto pr-1">
+            {rows.map((row) => (
+              <div key={`${row.moveNumber}-${row.white?.id ?? row.black?.id ?? 'row'}`}>
+                <div className="move-tree-row grid items-center gap-1 border-b border-slate-800/45 px-1.5 py-0.5 text-[11px] font-mono">
+                  <span className="text-[11px] text-zinc-500">{row.moveNumber}.</span>
 
                 {row.white ? (
                   <button
@@ -387,9 +387,10 @@ export function MoveList({
                 />
               ))}
             </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

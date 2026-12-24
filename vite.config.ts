@@ -1,9 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-
-const PROD_CSP_META =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';";
+import { PROD_CSP } from './shared/csp';
 
 function prodCspPlugin(): Plugin {
   return {
@@ -12,7 +10,7 @@ function prodCspPlugin(): Plugin {
     transformIndexHtml(html) {
       return html.replace(
         '<head>',
-        `<head>\n    <meta http-equiv="Content-Security-Policy" content="${PROD_CSP_META}" />`
+        `<head>\n    <meta http-equiv="Content-Security-Policy" content="${PROD_CSP}" />`
       );
     }
   };

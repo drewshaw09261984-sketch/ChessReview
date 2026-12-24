@@ -3,15 +3,17 @@
 :root,
 :root[data-app-theme="cyan-hud"] {
   color-scheme: dark;
-  --app-bg: #070B12;
-  --app-surface: #0D1522;
-  --app-surface-elevated: #121E30;
-  --app-border: #1E3A5F;
-  --app-accent: #00E5FF;
-  --app-accent-secondary: #38BDF8;
-  --app-accent-glow: rgba(0, 229, 255, 0.25);
-  --app-text: #E6F1FF;
-  --app-text-muted: #7A92B2;
+  --app-bg: #05070a;
+  --app-surface: #07090d;
+  --app-surface-elevated: #11151d;
+  --app-border: #1e293b;
+  --app-accent: #22d3ee;
+  --app-accent-secondary: #38bdf8;
+  --app-accent-glow: rgba(34, 211, 238, 0.25);
+  --app-text: #f1f5f9;
+  --app-text-muted: #94a3b8;
+  --app-text-dim: #64748b;
+  --app-elo-green: #39ff14;
 }
 
 :root[data-app-theme="crimson-tactical"] {
@@ -24,6 +26,8 @@
   --app-accent-glow: rgba(255, 59, 92, 0.25);
   --app-text: #FCEBEF;
   --app-text-muted: #A17A85;
+  --app-text-dim: #7c5662;
+  --app-elo-green: #39ff14;
 }
 
 :root[data-app-theme="emerald-matrix"] {
@@ -36,6 +40,8 @@
   --app-accent-glow: rgba(16, 185, 129, 0.25);
   --app-text: #E6FAF2;
   --app-text-muted: #6F9E8B;
+  --app-text-dim: #4c7564;
+  --app-elo-green: #39ff14;
 }
 
 :root[data-app-theme="royal-amethyst"] {
@@ -48,6 +54,8 @@
   --app-accent-glow: rgba(168, 85, 247, 0.25);
   --app-text: #F3ECFF;
   --app-text-muted: #917FB0;
+  --app-text-dim: #6a5a85;
+  --app-elo-green: #39ff14;
 }
 
 :root[data-app-theme="amber-brass"] {
@@ -60,6 +68,8 @@
   --app-accent-glow: rgba(245, 158, 11, 0.25);
   --app-text: #FDF4E3;
   --app-text-muted: #A69274;
+  --app-text-dim: #7d6d56;
+  --app-elo-green: #39ff14;
 }
 
 :root[data-app-theme="arctic-white"] {
@@ -73,19 +83,39 @@
   --app-accent-glow: rgba(2, 132, 199, 0.2);
   --app-text: #0F172A;
   --app-text-muted: #475569;
+  --app-text-dim: #64748b;
+  --app-elo-green: #15803d;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
   background-color: var(--app-bg);
-  background-image:
-    radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--app-accent) 11%, transparent), transparent 38%),
-    radial-gradient(circle at 84% 82%, color-mix(in srgb, var(--app-accent-secondary) 8%, transparent), transparent 40%),
-    linear-gradient(color-mix(in srgb, var(--app-accent) 3%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--app-accent) 3%, transparent) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
   color: var(--app-text);
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: 'Space Grotesk', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-width: 0;
+  min-height: 100dvh;
+}
+
+.app-shell {
+  --spacing: calc(0.25rem * var(--ui-scale));
+  --text-xs: calc(0.75rem * var(--ui-scale));
+  --text-sm: calc(0.875rem * var(--ui-scale));
+  --text-base: calc(1rem * var(--ui-scale));
+  --text-lg: calc(1.125rem * var(--ui-scale));
+  --text-xl: calc(1.25rem * var(--ui-scale));
+  --text-2xl: calc(1.5rem * var(--ui-scale));
+  --text-3xl: calc(1.875rem * var(--ui-scale));
+  --text-4xl: calc(2.25rem * var(--ui-scale));
+  background-color: var(--app-bg);
+  color: var(--app-text);
 }
 
 /* Re-theme UI shell utilities via CSS custom properties while leaving
@@ -138,62 +168,528 @@ body {
   border-color: var(--app-border);
 }
 
+:root[data-app-theme="arctic-white"] .razor-frame {
+  background: var(--app-surface);
+  border-color: var(--app-border);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+:root[data-app-theme="arctic-white"] .razor-frame::after,
+:root[data-app-theme="arctic-white"] .pgn-card::after,
+:root[data-app-theme="arctic-white"] .stitch-player-card::after,
+:root[data-app-theme="arctic-white"] .stitch-engine-row::after,
+:root[data-app-theme="arctic-white"] .eval-bar-housing::after,
+:root[data-app-theme="arctic-white"] .chessboard-wrap::after,
+:root[data-app-theme="arctic-white"] .eval-chart-box::after {
+  opacity: 0.16;
+}
+
 .app-shell [class*="bg-[#060911]"] {
-  background-color: color-mix(in srgb, var(--app-bg) 90%, transparent);
+  background-color: color-mix(in srgb, var(--app-bg) 92%, transparent);
 }
 .app-shell [class*="bg-[#080d19]"] {
   background-color: color-mix(in srgb, var(--app-surface) 95%, transparent);
 }
 .app-shell [class*="bg-[#0b1222]"] {
-  background-color: color-mix(in srgb, var(--app-surface) 90%, transparent);
+  background-color: color-mix(in srgb, var(--app-surface) 94%, transparent);
 }
 .app-shell [class*="bg-[#121b2f]"] {
   background-color: var(--app-surface-elevated);
 }
-.app-shell [class*="border-cyan-400"],
-.app-shell [class*="border-cyan-500"] {
-  border-color: color-mix(in srgb, var(--app-accent) 35%, var(--app-border));
-}
-.app-shell [class*="shadow-[0_0_"] {
-  box-shadow: 0 0 24px var(--app-accent-glow);
+
+/* =====================================================================
+   STITCH: CHESSIN' — CARBON-STEALTH RAZOR + 9-SLICE BLACK METAL HARDWARE
+   ===================================================================== */
+
+.razor-frame {
+  position: relative;
+  background: var(--app-surface);
+  border: 1.5px solid #020305;
+  box-shadow:
+    inset 0 0 0 1px #0d121a,
+    0 6px 24px -4px rgba(0, 0, 0, 0.48);
+  overflow: visible;
+  z-index: 2;
 }
 
-#root {
-  min-width: 0;
-  min-height: 100dvh;
+.razor-frame::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-style: solid;
+  border-width: 11px;
+  border-image-source: url('./assets/hud/mech_hd_wide_frame.webp');
+  border-image-slice: 124;
+  border-image-repeat: stretch;
+  pointer-events: none;
+  z-index: 11;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.85));
 }
 
-.app-shell {
-  --corner-cut: clamp(3px, 0.45em, 10px);
-  --spacing: calc(0.25rem * var(--ui-scale));
-  --text-xs: calc(0.75rem * var(--ui-scale));
-  --text-sm: calc(0.875rem * var(--ui-scale));
-  --text-base: calc(1rem * var(--ui-scale));
-  --text-lg: calc(1.125rem * var(--ui-scale));
-  --text-xl: calc(1.25rem * var(--ui-scale));
-  --text-2xl: calc(1.5rem * var(--ui-scale));
-  --text-3xl: calc(1.875rem * var(--ui-scale));
-  --text-4xl: calc(2.25rem * var(--ui-scale));
+.razor-frame-inner {
+  position: relative;
+  z-index: 3;
+  height: 100%;
 }
 
-.app-shell :is(
-  button,
-  [class~="rounded"],
-  [class*="rounded-"]:not([class*="rounded-full"]):not([class*="rounded-tl"]):not([class*="rounded-tr"]):not([class*="rounded-bl"]):not([class*="rounded-br"])
-) {
-  border-radius: 0 !important;
-  clip-path: polygon(
-    var(--corner-cut) 0,
-    calc(100% - var(--corner-cut)) 0,
-    100% var(--corner-cut),
-    100% calc(100% - var(--corner-cut)),
-    calc(100% - var(--corner-cut)) 100%,
-    var(--corner-cut) 100%,
-    0 calc(100% - var(--corner-cut)),
-    0 var(--corner-cut)
-  );
+/* Extruded Double-Notch CHESSIN' Logo */
+.brand-extruded {
+  position: relative;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: -11px 0 -11px 6px;
+  width: 196px;
+  height: 58px;
+  user-select: none;
+  pointer-events: none;
+  flex-shrink: 0;
 }
 
+.brand-extruded .double-notch-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.brand-extruded .brand-logo-svg {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: auto;
+  height: 34px;
+  overflow: visible;
+}
+
+/* Integrated Metallic Top Notch Plates */
+.stitch-notch-plate {
+  position: relative;
+  z-index: 12;
+  margin-top: -13px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.stitch-notch-plate.align-left {
+  margin-left: -4px;
+}
+
+.stitch-notch-plate .lib-notch-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* 9-Slice Dark Metallic Command Buttons (Top Nav, + Import, Review Game) */
+.stitch-nav-btn,
+.stitch-mini-btn {
+  position: relative;
+  appearance: none;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: transparent;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 6px 16px;
+  border-image-source: url('./assets/hud/mech_hd_metal_button_dark.webp');
+  border-image-slice: 64 175 64 175 fill;
+  border-image-width: 6px 16px;
+  border-image-repeat: stretch;
+  padding: 1px 2px;
+  color: var(--app-text-muted);
+  font-family: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.15;
+  cursor: pointer;
+  filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.48)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+  transition: filter 0.15s, color 0.15s, transform 0.1s;
+}
+
+.stitch-mini-btn {
+  color: var(--app-text);
+  font-size: 10.5px;
+  border-width: 5px 14px;
+  border-image-width: 5px 14px;
+}
+
+.stitch-nav-btn:hover,
+.stitch-mini-btn:hover {
+  color: var(--app-text);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--app-accent) 45%, transparent)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+}
+
+.stitch-nav-btn:active,
+.stitch-mini-btn:active {
+  transform: translateY(1px);
+}
+
+.stitch-nav-btn.active {
+  color: var(--app-accent);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--app-accent) 55%, transparent);
+}
+
+.stitch-mini-btn:disabled,
+.stitch-nav-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* 9-Slice Dark Metal Search Input */
+.stitch-search-input {
+  appearance: none;
+  background: transparent;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 6px 11px;
+  border-image-source: url('./assets/hud/mech_hd_metal_button_dark.webp');
+  border-image-slice: 64 175 64 175 fill;
+  border-image-width: 6px 11px;
+  border-image-repeat: stretch;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 1px 4px;
+  font-family: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  color: var(--app-text);
+  outline: none;
+  filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.48)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+  transition: filter 0.15s;
+}
+
+.stitch-search-input::placeholder {
+  color: var(--app-text-dim);
+}
+
+.stitch-search-input:focus {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--app-accent) 45%, transparent)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+}
+
+/* Library Game Card with Black-Metal 9-Slice Frame & Tapered Hairline Cyan Light Strip */
+.pgn-card {
+  position: relative;
+  content-visibility: auto;
+  contain-intrinsic-size: 92px;
+  background: linear-gradient(170deg, rgba(7, 8, 10, 0.94) 0%, rgba(2, 3, 4, 0.97) 100%);
+  border: 1.5px solid #020305;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 4px 10px -4px rgba(0, 0, 0, 0.55);
+  transition: background 0.18s, box-shadow 0.18s;
+}
+
+.pgn-card::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  pointer-events: none;
+  z-index: 7;
+  background-image: none;
+  background-repeat: no-repeat;
+  transition: background 0.15s, filter 0.15s;
+}
+
+.pgn-card::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-style: solid;
+  border-width: 6px;
+  border-image-source: url('./assets/hud/mech_hd_wide_frame.webp');
+  border-image-slice: 124;
+  border-image-repeat: stretch;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));
+}
+
+.pgn-card:hover::before {
+  background-image:
+    linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--app-accent) 8%, transparent) 12%, color-mix(in srgb, var(--app-accent) 30%, transparent) 32%, color-mix(in srgb, var(--app-accent) 55%, transparent) 50%, color-mix(in srgb, var(--app-accent) 30%, transparent) 68%, color-mix(in srgb, var(--app-accent) 8%, transparent) 88%, transparent 100%),
+    linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--app-accent) 8%, transparent) 12%, color-mix(in srgb, var(--app-accent) 30%, transparent) 32%, color-mix(in srgb, var(--app-accent) 55%, transparent) 50%, color-mix(in srgb, var(--app-accent) 30%, transparent) 68%, color-mix(in srgb, var(--app-accent) 8%, transparent) 88%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--app-accent) 8%, transparent) 12%, color-mix(in srgb, var(--app-accent) 30%, transparent) 32%, color-mix(in srgb, var(--app-accent) 55%, transparent) 50%, color-mix(in srgb, var(--app-accent) 30%, transparent) 68%, color-mix(in srgb, var(--app-accent) 8%, transparent) 88%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--app-accent) 8%, transparent) 12%, color-mix(in srgb, var(--app-accent) 30%, transparent) 32%, color-mix(in srgb, var(--app-accent) 55%, transparent) 50%, color-mix(in srgb, var(--app-accent) 30%, transparent) 68%, color-mix(in srgb, var(--app-accent) 8%, transparent) 88%, transparent 100%);
+  background-position:
+    12px 2.75px,
+    12px calc(100% - 2.75px),
+    2.75px 12px,
+    calc(100% - 2.75px) 12px;
+  background-size:
+    calc(100% - 24px) 0.5px,
+    calc(100% - 24px) 0.5px,
+    0.5px calc(100% - 24px),
+    0.5px calc(100% - 24px);
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 1.5px color-mix(in srgb, var(--app-accent) 45%, transparent));
+}
+
+.pgn-card.active {
+  background: linear-gradient(170deg, rgba(12, 18, 26, 0.96) 0%, rgba(5, 8, 12, 0.98) 100%);
+  box-shadow:
+    inset 0 0 12px color-mix(in srgb, var(--app-accent) 12%, transparent),
+    0 0 8px -2px color-mix(in srgb, var(--app-accent) 22%, transparent),
+    0 4px 12px -4px rgba(0, 0, 0, 0.6);
+}
+
+.pgn-card.active::before {
+  background-image:
+    linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--app-accent) 10%, transparent) 12%, color-mix(in srgb, var(--app-accent) 55%, transparent) 30%, var(--app-accent) 50%, color-mix(in srgb, var(--app-accent) 55%, transparent) 70%, color-mix(in srgb, var(--app-accent) 10%, transparent) 88%, transparent 100%),
+    linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--app-accent) 10%, transparent) 12%, color-mix(in srgb, var(--app-accent) 55%, transparent) 30%, var(--app-accent) 50%, color-mix(in srgb, var(--app-accent) 55%, transparent) 70%, color-mix(in srgb, var(--app-accent) 10%, transparent) 88%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--app-accent) 10%, transparent) 12%, color-mix(in srgb, var(--app-accent) 55%, transparent) 30%, var(--app-accent) 50%, color-mix(in srgb, var(--app-accent) 55%, transparent) 70%, color-mix(in srgb, var(--app-accent) 10%, transparent) 88%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--app-accent) 10%, transparent) 12%, color-mix(in srgb, var(--app-accent) 55%, transparent) 30%, var(--app-accent) 50%, color-mix(in srgb, var(--app-accent) 55%, transparent) 70%, color-mix(in srgb, var(--app-accent) 10%, transparent) 88%, transparent 100%);
+  background-position:
+    12px 2.75px,
+    12px calc(100% - 2.75px),
+    2.75px 12px,
+    calc(100% - 2.75px) 12px;
+  background-size:
+    calc(100% - 24px) 0.5px,
+    calc(100% - 24px) 0.5px,
+    0.5px calc(100% - 24px),
+    0.5px calc(100% - 24px);
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--app-accent) 85%, transparent));
+}
+
+.pgn-tag {
+  position: relative;
+  padding: 2px 8px;
+  font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 12px;
+  letter-spacing: 0.12em;
+  color: var(--app-text-dim);
+  background: linear-gradient(180deg, #0b0f15 0%, #05070a 100%);
+  border: 1px solid #020305;
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.95),
+    0 1px 0 rgba(148, 163, 184, 0.14);
+  text-shadow:
+    0 -1px 0 rgba(0, 0, 0, 0.95),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.stitch-acc-pill {
+  font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+  font-size: 11px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  background: #06090e;
+  border: 1px solid #020305;
+  box-shadow: inset 0 0 0 1px #1e293b;
+  color: var(--app-text-muted);
+}
+
+/* Eval Bar & Chessboard Black-Metal Beveled Housings */
+.eval-bar-housing {
+  position: relative;
+  flex-shrink: 0;
+  overflow: visible;
+  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.55);
+}
+
+.eval-bar-housing::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 6px;
+  border-image-source: url('./assets/hud/mech_hd_metal_button_dark.webp');
+  border-image-slice: 64 175 64 175;
+  border-image-width: 6px;
+  border-image-repeat: stretch;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));
+}
+
+.chessboard-wrap {
+  position: relative;
+  border: 1px solid #020305;
+  box-shadow:
+    0 0 0 1px #020305,
+    0 8px 24px -6px rgba(0, 0, 0, 0.6);
+  overflow: visible;
+}
+
+.chessboard-wrap::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 6px;
+  border-image-source: url('./assets/hud/mech_hd_metal_button_dark.webp');
+  border-image-slice: 64 175 64 175;
+  border-image-width: 6px;
+  border-image-repeat: stretch;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.92));
+}
+
+/* Controls Tactical Deck */
+.stitch-ctrl-deck {
+  padding: 9px 10px;
+  background: #080a0f;
+  border: 1px solid #18202c;
+}
+
+.stitch-ctrl-btn {
+  position: relative;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: radial-gradient(circle at 50% 30%, #1c222d 0%, #11151d 100%);
+  border: 1px solid #05070a;
+  box-shadow:
+    0 0 5px 1px rgba(0, 0, 0, 0.45),
+    0 3px 6px rgba(0, 0, 0, 0.55);
+  color: var(--app-text-muted);
+  font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 7px 10px;
+  min-width: 40px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 0.15s, box-shadow 0.15s, background 0.15s;
+  white-space: nowrap;
+}
+
+.stitch-ctrl-btn:hover:not(:disabled) {
+  color: #e2e8f0;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 35%, transparent),
+    0 0 8px color-mix(in srgb, var(--app-accent) 18%, transparent),
+    0 3px 6px rgba(0, 0, 0, 0.55);
+}
+
+.stitch-ctrl-btn.active {
+  color: var(--app-accent);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--app-accent) 55%, transparent);
+}
+
+.stitch-ctrl-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Eval Chart Inner 9-Slice Box */
+.eval-chart-box {
+  background: var(--app-surface);
+  border: 1.5px solid #020305;
+  box-shadow:
+    0 0 14px 3px rgba(0, 0, 0, 0.96),
+    0 8px 18px 2px rgba(0, 0, 0, 0.95);
+  position: relative;
+  overflow: visible;
+}
+
+.eval-chart-box::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-style: solid;
+  border-width: 6px;
+  border-image-source: url('./assets/hud/mech_hd_wide_frame.webp');
+  border-image-slice: 124;
+  border-image-repeat: stretch;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));
+}
+
+/* Player Accuracy Cards (Right Column) */
+.stitch-player-card {
+  position: relative;
+  background: linear-gradient(170deg, rgba(18, 25, 36, 0.95) 0%, rgba(8, 12, 18, 0.96) 100%);
+  border: 1.5px solid #020305;
+  box-shadow:
+    inset 0 1px 0 rgba(148, 163, 184, 0.14),
+    0 5px 16px -5px rgba(0, 0, 0, 0.55);
+}
+
+.stitch-player-card::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-style: solid;
+  border-width: 6px;
+  border-image-source: url('./assets/hud/mech_hd_wide_frame.webp');
+  border-image-slice: 124;
+  border-image-repeat: stretch;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));
+}
+
+.stitch-elo-val {
+  font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+  font-weight: 700;
+  color: var(--app-elo-green);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--app-elo-green) 42%, transparent);
+}
+
+/* Engine Line Rows (Right Column) */
+.stitch-engine-row {
+  position: relative;
+  background: linear-gradient(180deg, rgba(14, 19, 27, 0.92) 0%, rgba(7, 10, 15, 0.96) 100%);
+  border: 1.5px solid #020305;
+  box-shadow:
+    inset 0 1px 0 rgba(148, 163, 184, 0.14),
+    0 4px 12px -4px rgba(0, 0, 0, 0.52);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.stitch-engine-row::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-style: solid;
+  border-width: 6px;
+  border-image-source: url('./assets/hud/mech_hd_wide_frame.webp');
+  border-image-slice: 124;
+  border-image-repeat: stretch;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));
+}
+
+.stitch-engine-row:hover {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 45%, transparent),
+    0 0 10px color-mix(in srgb, var(--app-accent) 18%, transparent),
+    0 6px 14px rgba(0, 0, 0, 0.9);
+}
+
+/* Responsive Workspace Grid */
 .app-shell [class~="text-[10px]"] {
   font-size: calc(10px * var(--ui-scale)) !important;
 }
@@ -209,8 +705,8 @@ body {
 .workspace-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: calc(0.75rem * var(--ui-scale));
-  padding: calc(0.5rem * var(--ui-scale));
+  gap: 14px;
+  padding: 12px 14px 16px;
 }
 
 .workspace-grid > *,
@@ -225,7 +721,7 @@ body {
 
 .move-tree-row {
   grid-template-columns:
-    calc(2.5rem * var(--ui-scale))
+    calc(2.3rem * var(--ui-scale))
     minmax(0, 1fr)
     minmax(0, 1fr);
 }
@@ -246,20 +742,21 @@ body {
 }
 
 .review-workspace > aside {
-  width: clamp(200px, 17vw, 340px);
+  width: clamp(220px, 19vw, 290px);
+  margin: 12px 0 14px 14px;
 }
 
 @media (max-width: 1079px) {
   .review-workspace > aside {
-    width: min(84vw, 340px);
+    width: min(84vw, 300px);
+    margin: 0;
   }
 }
 
 .eval-graph-card {
   box-sizing: border-box;
-  height: clamp(96px, 11vh, 145px);
+  height: clamp(104px, 12vh, 152px);
   min-width: 0;
-  overflow: hidden;
 }
 
 .eval-graph-card > [data-testid="eval-graph-plot"] {
@@ -278,7 +775,7 @@ body {
 }
 
 * {
-  scrollbar-color: color-mix(in srgb, var(--app-accent) 32%, transparent) color-mix(in srgb, var(--app-bg) 85%, transparent);
+  scrollbar-color: color-mix(in srgb, var(--app-accent) 28%, transparent) color-mix(in srgb, var(--app-bg) 88%, transparent);
   scrollbar-width: thin;
 }
 

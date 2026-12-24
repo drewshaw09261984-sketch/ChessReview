@@ -1,5 +1,5 @@
 import { Chess, type Color, type PieceSymbol, type Square } from 'chess.js';
-import { PIECE_VALUES, staticExchangeEval } from './see';
+import { parseFenGrid, PIECE_VALUES, staticExchangeEval, staticExchangeEvalFromGrid } from './see';
 import type { MoveClass, Score, TerminalState } from './types';
 import {
   computeMoveWinProbMetrics,
@@ -91,23 +91,21 @@ function findHangingPiece(
   if (chess.turn() === victimColor) return null;
 
   const captures = chess.moves({ verbose: true }).filter((m) => m.isCapture());
+  const gridAfter = parseFenGrid(fenAfter);
   let best: { square: string; pieceName: string; gain: number } | null = null;
 
   for (const cap of captures) {
     const capUci = `${cap.from}${cap.to}${cap.promotion ?? ''}`;
-    const see = staticExchangeEval(fenAfter, capUci);
+    const see = staticExchangeEvalFromGrid(gridAfter, capUci);
     if (see < 1) continue;
     const target = chess.get(cap.to as Square);
     if (!target || target.color !== victimColor || target.type === 'k') continue;
-    // Report hanging major/minor pieces (>=3) or clean undefended pawns when SEE >= 1
-    if (PIECE_VALUES[target.type] >= 3 || see >= 1) {
-      if (!best || see > best.gain) {
-        best = {
-          square: cap.to,
-          pieceName: PIECE_NAMES[target.type],
-          gain: see
-        };
-      }
+    if (!best || see > best.gain) {
+      best = {
+        square: cap.to,
+        pieceName: PIECE_NAMES[target.type],
+        gain: see
+      };
     }
   }
 
@@ -147,8 +145,6 @@ function findMissedForkOrMaterial(
     for (const cell of row) {
       if (!cell || cell.color !== oppColor) continue;
       if (cell.type === 'p') continue;
-      const attackers = chess.attackers(destSquare, moverColor);
-      void attackers;
       // Check if our moved piece on destSquare attacks this enemy square
       if (chess.attackers(cell.square, moverColor).includes(destSquare)) {
         if (cell.type === 'k' || PIECE_VALUES[cell.type] > attackerVal || chess.attackers(cell.square, oppColor).length === 0) {

@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import type { PieceStyleId } from '../../../shared/types';
-import { PIECE_SET_IMAGES } from '../../assets/pieceSets';
+import { usePieceSet, type PieceCode } from '../../assets/pieceSets';
 
 export type PromotionPiece = 'q' | 'r' | 'b' | 'n';
 
@@ -19,7 +19,7 @@ const PROMOTION_OPTIONS: Array<{ piece: PromotionPiece; label: string; glyphW: s
 ];
 
 export function PromotionModal({ color, pieceStyle = 'classic', onSelect, onCancel }: PromotionModalProps) {
-  const customImages = PIECE_SET_IMAGES[pieceStyle];
+  const customImages = usePieceSet(pieceStyle)?.images;
   return (
     <div
       className="absolute inset-0 z-30 flex items-center justify-center bg-[#060911]/75 backdrop-blur-sm"
@@ -37,7 +37,7 @@ export function PromotionModal({ color, pieceStyle = 'classic', onSelect, onCanc
         </div>
         <div className="grid grid-cols-4 gap-2">
           {PROMOTION_OPTIONS.map((opt) => {
-            const imgKey = `${color}${opt.piece.toUpperCase()}`;
+            const imgKey = `${color}${opt.piece.toUpperCase()}` as PieceCode;
             const imgSrc = customImages?.[imgKey];
             return (
               <button

@@ -50,7 +50,7 @@ function makeReviewPositions(): PositionAnalysisRecord[] {
 }
 
 describe('AppDatabase migrations, persistence across restart, and re-grading', () => {
-  it('migrates via PRAGMA user_version = 2 with WAL + foreign keys and survives restart', () => {
+  it('migrates via PRAGMA user_version = 3 with WAL + foreign keys and survives restart', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crp-appdb-'));
     tempDirs.push(dir);
 
@@ -68,69 +68,76 @@ describe('AppDatabase migrations, persistence across restart, and re-grading', (
     ];
 
     const db1 = new AppDatabase(dir);
-    const health = db1.runHealthCheck();
-    expect(health.ok).toBe(true);
-    expect(health.journalMode).toBe('wal');
-    expect(health.userVersion).toBe(2);
+    let saved: ReturnType<AppDatabase['saveReview']>;
+    try {
+      const health = db1.runHealthCheck();
+      expect(health.ok).toBe(true);
+      expect(health.journalMode).toBe('wal');
+      expect(health.userVersion).toBe(3);
 
-    const saved = db1.saveReview({
-      game: {
-        source: 'manual',
-        sourceId: 'game-1',
-        pgn: '1. e4 e5',
-        white: 'Alice',
-        black: 'Bob',
-        result: '*',
-        eco: '',
-        opening: '',
-        playedAt: '2026-12-07'
-      },
-      engine: 'Stockfish 19',
-      nodes: 250_000,
-      positions
-    });
-    expect(saved.positions).toHaveLength(3);
-    expect(saved.positions[1]?.classification).toBe('book');
-    expect(saved.game.eco).toBe('C20');
-    expect(saved.summary.opening).toContain("King's Pawn");
-    db1.close();
+      saved = db1.saveReview({
+        game: {
+          source: 'manual',
+          sourceId: 'game-1',
+          pgn: '1. e4 e5',
+          white: 'Alice',
+          black: 'Bob',
+          result: '*',
+          eco: '',
+          opening: '',
+          playedAt: '2026-12-07'
+        },
+        engine: 'Stockfish 19',
+        nodes: 250_000,
+        positions
+      });
+      expect(saved.positions).toHaveLength(3);
+      expect(saved.positions[1]?.classification).toBe('book');
+      expect(saved.game.eco).toBe('C20');
+      expect(saved.summary.opening).toContain("King's Pawn");
+    } finally {
+      db1.close();
+    }
 
     // Reopen fresh instance (simulates app restart)
     const db2 = new AppDatabase(dir);
-    expect(db2.getUserVersion()).toBe(2);
-    const list = db2.listReviews();
-    expect(list).toHaveLength(1);
-    expect(list[0]?.id).toBe(saved.id);
+    try {
+      expect(db2.getUserVersion()).toBe(3);
+      const list = db2.listReviews();
+      expect(list).toHaveLength(1);
+      expect(list[0]?.id).toBe(saved.id);
 
-    const reloaded = db2.getReviewById(saved.id)!;
-    expect(reloaded.game.white).toBe('Alice');
-    expect(reloaded.positions).toHaveLength(3);
-    expect(reloaded.positions[1]?.classification).toBe('book');
-    expect(reloaded.positions[2]?.bestScore).toEqual({ cp: 28 });
+      const reloaded = db2.getReviewById(saved.id)!;
+      expect(reloaded.game.white).toBe('Alice');
+      expect(reloaded.positions).toHaveLength(3);
+      expect(reloaded.positions[1]?.classification).toBe('book');
+      expect(reloaded.positions[2]?.bestScore).toEqual({ cp: 28 });
 
-    // Regrade from stored raw scores without re-analysis
-    const regraded = db2.regradeReview(saved.id)!;
-    expect(regraded.whiteAcc).toBeCloseTo(saved.whiteAcc, 5);
-    expect(regraded.positions[1]?.classification).toBe('book');
+      // Regrade from stored raw scores without re-analysis
+      const regraded = db2.regradeReview(saved.id)!;
+      expect(regraded.whiteAcc).toBeCloseTo(saved.whiteAcc, 5);
+      expect(regraded.positions[1]?.classification).toBe('book');
 
-    const rawDb = new Database(db2.getPath());
-    rawDb
-      .prepare('UPDATE reviews SET classifier_version = 3 WHERE id = ?')
-      .run(saved.id);
-    rawDb
-      .prepare("UPDATE positions SET class = 'tricky' WHERE review_id = ? AND ply = 1")
-      .run(saved.id);
-    rawDb.close();
-    const autoRegraded = db2.getReviewById(saved.id)!;
-    expect(autoRegraded.classifierVersion).toBe(4);
-    expect(autoRegraded.positions[1]?.classification).toBe('book');
+      const rawDb = new Database(db2.getPath());
+      rawDb
+        .prepare('UPDATE reviews SET classifier_version = 3 WHERE id = ?')
+        .run(saved.id);
+      rawDb
+        .prepare("UPDATE positions SET class = 'tricky' WHERE review_id = ? AND ply = 1")
+        .run(saved.id);
+      rawDb.close();
+      const autoRegraded = db2.getReviewById(saved.id)!;
+      expect(autoRegraded.classifierVersion).toBe(4);
+      expect(autoRegraded.positions[1]?.classification).toBe('book');
 
-    expect(db2.deleteGame(saved.gameId)).toBe(true);
-    expect(db2.deleteGame(saved.gameId)).toBe(false);
-    expect(db2.listLibraryGames()).toHaveLength(0);
-    expect(db2.listReviews()).toHaveLength(0);
-    expect(db2.getReviewById(saved.id)).toBeNull();
-    db2.close();
+      expect(db2.deleteGame(saved.gameId)).toBe(true);
+      expect(db2.deleteGame(saved.gameId)).toBe(false);
+      expect(db2.listLibraryGames()).toHaveLength(0);
+      expect(db2.listReviews()).toHaveLength(0);
+      expect(db2.getReviewById(saved.id)).toBeNull();
+    } finally {
+      db2.close();
+    }
   });
 
   it('saves a review to an existing game without changing metadata or library order', () => {
@@ -258,6 +265,124 @@ describe('AppDatabase migrations, persistence across restart, and re-grading', (
         ...orderBeforeReview
       ]);
       expect(db.listLibraryGames()).toHaveLength(3);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('migrates v2 database to v3, backfills columns, and rebuilds missing summary_json cleanly', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crp-v2-to-v3-'));
+    tempDirs.push(dir);
+    const dbPath = path.join(dir, 'chess-review.db');
+
+    const positions = makeReviewPositions();
+    const raw = new Database(dbPath);
+    raw.exec(`
+      CREATE TABLE games (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        pgn TEXT NOT NULL,
+        white TEXT NOT NULL DEFAULT 'White',
+        black TEXT NOT NULL DEFAULT 'Black',
+        result TEXT NOT NULL DEFAULT '*',
+        eco TEXT NOT NULL DEFAULT '',
+        opening TEXT NOT NULL DEFAULT '',
+        played_at TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        game_hash TEXT,
+        source_game_url TEXT,
+        review_status TEXT NOT NULL DEFAULT 'pending',
+        review_depth INTEGER NOT NULL DEFAULT 0,
+        reviewed_at TEXT,
+        review_error TEXT,
+        UNIQUE(source, source_id)
+      );
+      CREATE TABLE reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+        engine TEXT NOT NULL,
+        nodes INTEGER NOT NULL,
+        classifier_version INTEGER NOT NULL,
+        white_acc REAL NOT NULL,
+        black_acc REAL NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE positions (
+        review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+        ply INTEGER NOT NULL,
+        fen TEXT NOT NULL,
+        move_uci TEXT,
+        best_score TEXT NOT NULL,
+        best_pv TEXT NOT NULL,
+        second_score TEXT,
+        class TEXT,
+        accuracy REAL,
+        PRIMARY KEY (review_id, ply)
+      );
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO games (source, source_id, pgn, white, black, result, played_at, review_status, review_depth)
+      VALUES (
+        'paste',
+        'v2-game',
+        '[WhiteElo "1750"]\n[BlackElo "1680"]\n[TimeControl "300+3"]\n\n1. e4 e5 2. Nf3 Nc6',
+        'Hero',
+        'Opp',
+        '1-0',
+        '2026.12.01',
+        'complete',
+        250000
+      );
+      INSERT INTO reviews (game_id, engine, nodes, classifier_version, white_acc, black_acc)
+      VALUES (1, 'Stockfish 19', 250000, 4, 91.2, 88.4);
+      PRAGMA user_version = 2;
+    `);
+    const insertPos = raw.prepare(
+      'INSERT INTO positions (review_id, ply, fen, move_uci, best_score, best_pv, second_score, class, accuracy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    for (const pos of positions) {
+      insertPos.run(
+        1,
+        pos.ply,
+        pos.fen,
+        pos.moveUci,
+        JSON.stringify(pos.bestScore),
+        JSON.stringify(pos.bestPv),
+        pos.secondScore ? JSON.stringify(pos.secondScore) : null,
+        pos.ply === 0 ? null : 'best',
+        pos.ply === 0 ? null : 95
+      );
+    }
+    raw.close();
+
+    const db = new AppDatabase(dir);
+    try {
+      expect(db.getUserVersion()).toBe(3);
+
+      // Library uses backfilled time_control and Elo columns without reading pgn
+      const [item] = db.listLibraryGames();
+      expect(item?.timeControl).toBe('blitz');
+      expect(item?.whiteEloEstimate).not.toBeNull();
+      expect(item?.blackEloEstimate).not.toBeNull();
+
+      // Missing summary_json is rebuilt transparently and cached
+      const loaded = db.getReviewById(1)!;
+      expect(loaded.summary.white.moveCount).toBe(10);
+      expect(loaded.summary.black.moveCount).toBe(10);
+
+      const checkDb = new Database(dbPath, { readonly: true });
+      const row = checkDb
+        .prepare('SELECT summary_json, white_moves, black_moves FROM reviews WHERE id = 1')
+        .get() as { summary_json: string | null; white_moves: number; black_moves: number };
+      const gameRow = checkDb
+        .prepare('SELECT white_elo, black_elo, time_control FROM games WHERE id = 1')
+        .get() as { white_elo: number | null; black_elo: number | null; time_control: string };
+      checkDb.close();
+
+      expect(row.summary_json).not.toBeNull();
+      expect(row.white_moves).toBe(10);
+      expect(row.black_moves).toBe(10);
+      expect(gameRow).toEqual({ white_elo: 1750, black_elo: 1680, time_control: 'blitz' });
     } finally {
       db.close();
     }

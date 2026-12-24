@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildMoveTreeFromPgn,
+  buildMoveTreeFromPositions,
   createMoveTree,
   cycleVariation,
   deleteVariation,
@@ -17,6 +19,7 @@ import {
   promoteVariation,
   setNodeClassification
 } from '../shared/moveTree';
+import type { MoveNode, StoredPositionRow } from '../shared/types';
 
 describe('moveTree: play, branch, promote, delete, and 3-deep navigation', () => {
   it('plays moves, avoids duplicate sibling branches, and returns accurate sound cues', () => {
@@ -150,5 +153,71 @@ describe('moveTree: play, branch, promote, delete, and 3-deep navigation', () =>
     // Classification badge assignment
     const updated = setNodeClassification(castleRes.state, castleRes.movedNode.id, 'best');
     expect(getCurrentNode(updated).classification).toBe('best');
+  });
+
+  it('builds O(N) trees from PGN and stored positions matching sequential playMove', () => {
+    const pgn = `[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7`;
+    const fromPgn = buildMoveTreeFromPgn(pgn);
+    const ucis = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5', 'a7a6', 'b5a4', 'g8f6', 'e1g1', 'f8e7'];
+
+    let ref = createMoveTree();
+    const positions: StoredPositionRow[] = [
+      {
+        ply: 0,
+        fen: ref.root.fen,
+        moveUci: null,
+        bestScore: { cp: 20 },
+        bestPv: [ucis[0]!],
+        secondScore: null,
+        classification: null,
+        accuracy: null
+      }
+    ];
+    for (let i = 0; i < ucis.length; i++) {
+      const res = playMove(ref, ucis[i]!, i === 0 ? 'book' : 'best')!;
+      ref = res.state;
+      positions.push({
+        ply: i + 1,
+        fen: res.movedNode.fen,
+        moveUci: res.movedNode.uci,
+        bestScore: { cp: 20 },
+        bestPv: [],
+        secondScore: null,
+        classification: i === 0 ? 'book' : 'best',
+        accuracy: 100
+      });
+    }
+    ref = goToStart(ref);
+
+    const fromPositions = buildMoveTreeFromPositions(positions);
+    expect(fromPgn.currentId).toBe('root');
+    expect(fromPositions.currentId).toBe('root');
+
+    const collectMainLine = (root: MoveNode): MoveNode[] => {
+      const nodes: MoveNode[] = [root];
+      let cur: MoveNode | undefined = root;
+      while (cur?.children[0]) {
+        cur = cur.children[0];
+        nodes.push(cur);
+      }
+      return nodes;
+    };
+
+    const refMain = collectMainLine(ref.root);
+    expect(collectMainLine(fromPgn.root).map((n) => [n.id, n.parentId, n.uci, n.san, n.fen])).toEqual(
+      refMain.map((n) => [n.id, n.parentId, n.uci, n.san, n.fen])
+    );
+    expect(
+      collectMainLine(fromPositions.root).map((n) => [
+        n.id,
+        n.parentId,
+        n.uci,
+        n.san,
+        n.fen,
+        n.classification
+      ])
+    ).toEqual(
+      refMain.map((n) => [n.id, n.parentId, n.uci, n.san, n.fen, n.classification])
+    );
   });
 });

@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import type { UpsertGameInput } from '../db/database';
 import type { SerializedImportHttpClient } from './httpClient';
-import { extractOpeningFromPgn } from './pgnFen';
+import { detectOpeningFromHistory } from './pgnFen';
 
 interface ChessComArchivesResponse {
   archives?: unknown;
@@ -59,6 +59,7 @@ export async function fetchChessComGames(
   // Walk newest monthly archives first until we reach maxGames
   for (let i = archives.length - 1; i >= 0 && collected.length < maxGames; i--) {
     const archiveUrl = archives[i]!;
+    if (!archiveUrl.startsWith('https://api.chess.com/pub/player/')) continue;
     const monthRaw = await client.getText(archiveUrl);
     const monthParsed = JSON.parse(monthRaw) as ChessComMonthlyResponse;
     const games = Array.isArray(monthParsed.games) ? (monthParsed.games as ChessComGame[]) : [];
@@ -68,10 +69,17 @@ export async function fetchChessComGames(
       if (!g || (g.rules && g.rules !== 'chess')) continue;
       if (typeof g.pgn !== 'string' || g.pgn.trim().length === 0) continue;
 
+      let testChess: Chess;
+      let history: ReturnType<Chess['history']> = [];
+      let verboseHistory: Array<{ san: string }> = [];
+      let headers: Record<string, string | undefined> = {};
       try {
-        const testChess = new Chess();
+        testChess = new Chess();
         testChess.loadPgn(g.pgn);
-        if (testChess.history().length === 0) continue;
+        verboseHistory = testChess.history({ verbose: true });
+        if (verboseHistory.length === 0) continue;
+        history = verboseHistory.map((m) => m.san);
+        headers = testChess.getHeaders();
       } catch {
         continue;
       }
@@ -90,7 +98,11 @@ export async function fetchChessComGames(
           ? new Date(g.end_time * 1000).toISOString().slice(0, 10)
           : '';
 
-      const { eco, opening } = extractOpeningFromPgn(g.pgn);
+      const startFen =
+        typeof headers.FEN === 'string' && headers.FEN.trim().length > 0
+          ? headers.FEN.trim()
+          : 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+      const { eco, opening } = detectOpeningFromHistory(startFen, verboseHistory, headers);
 
       collected.push({
         source: 'chesscom',
@@ -102,7 +114,8 @@ export async function fetchChessComGames(
         eco,
         opening,
         playedAt,
-        sourceGameUrl: typeof g.url === 'string' ? g.url : null
+        sourceGameUrl: typeof g.url === 'string' ? g.url : null,
+        canonicalMovetext: history.join(' ')
       });
     }
   }

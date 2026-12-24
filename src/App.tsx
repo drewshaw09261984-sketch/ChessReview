@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Chess } from 'chess.js';
-import { Activity, AlertTriangle, BarChart3, BookOpen, Download, LayoutGrid, Library, Pause, Play, Sliders, X } from 'lucide-react';
+import { AlertTriangle, Pause, Play, X } from 'lucide-react';
 import { cycleAlternativeLine, isAnalysisCurrent, type AlternativeLineSelection } from '../shared/boardSync';
 import { generateCoachFeedback, type CoachFeedback } from '../shared/coach';
 import { getBoardShortcut } from './keyboardShortcuts';
@@ -27,8 +27,8 @@ import {
   setNodeClassification,
   type MoveTreeState
 } from '../shared/moveTree';
-import { detectGameOpening } from '../shared/openings';
 import { extractRetryTargets, getRetryHintDetails } from '../shared/retryDrill';
+import { classifyTimeControl } from '../shared/timeControl';
 import type {
   AnalysisSnapshot,
   AppSettings,
@@ -44,20 +44,31 @@ import type {
 } from '../shared/types';
 import { soundEngine } from './audio/soundEngine';
 import { ChessBoardPanel } from './components/Board/ChessBoardPanel';
-import { AutoReviewIndicator } from './components/Layout/AutoReviewIndicator';
 import { LibrarySidebar } from './components/Layout/LibrarySidebar';
-import { ImportModal } from './components/Modals/ImportModal';
-import { AboutModal } from './components/Modals/AboutModal';
-import { SettingsModal } from './components/Modals/SettingsModal';
+import { BrandExtrudedLogo } from './components/Layout/StitchChrome';
 import { CoachCard } from './components/Review/CoachCard';
-import { DiagnosticsPanel, type StressTestResult } from './components/Review/DiagnosticsPanel';
+import type { StressTestResult } from './components/Review/DiagnosticsPanel';
 import { EvalGraph } from './components/Review/EvalGraph';
 import { MoveList } from './components/Review/MoveList';
 import { RetryDrillPanel, type ActiveDrillState } from './components/Review/RetryDrillPanel';
 import { ReviewSummary } from './components/Review/ReviewSummary';
 import { TopLinesPanel, type BoardPreviewPayload } from './components/Review/TopLinesPanel';
-import { StatsView } from './components/Stats/StatsView';
-import mainLogo from './assets/main_logo.png';
+
+const ImportModal = lazy(() =>
+  import('./components/Modals/ImportModal').then((m) => ({ default: m.ImportModal }))
+);
+const AboutModal = lazy(() =>
+  import('./components/Modals/AboutModal').then((m) => ({ default: m.AboutModal }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/Modals/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const DiagnosticsPanel = lazy(() =>
+  import('./components/Review/DiagnosticsPanel').then((m) => ({ default: m.DiagnosticsPanel }))
+);
+const StatsView = lazy(() =>
+  import('./components/Stats/StatsView').then((m) => ({ default: m.StatsView }))
+);
 
 type ActiveTab = 'board' | 'stats' | 'diagnostics';
 
@@ -152,18 +163,28 @@ export function App() {
   const [reviewRevision, setReviewRevision] = useState(0);
   const [libraryFilterJump, setLibraryFilterJump] = useState('');
   const [importToast, setImportToast] = useState<string | null>(null);
+  const [activePlayerName, setActivePlayerName] = useState<string | null>(null);
+  const [activePlayerAliases, setActivePlayerAliases] = useState<string[]>([]);
+
+  useEffect(() => {
+    void window.chessReview
+      .getPlayerSettings()
+      .then((ps) => {
+        setActivePlayerName(ps.primaryPlayer ?? null);
+        setActivePlayerAliases(ps.playerAliases ?? []);
+      })
+      .catch(() => {
+        // Non-fatal fallback
+      });
+  }, []);
 
   const latestRequestIdRef = useRef(0);
   const nextReviewReqIdRef = useRef(1);
   const activeGameIdRef = useRef<number | null>(null);
-  const reviewProgressRef = useRef<ReviewProgressEvent | null>(null);
   const currentPlyRef = useRef(0);
   useEffect(() => {
     activeGameIdRef.current = activeGameId;
   }, [activeGameId]);
-  useEffect(() => {
-    reviewProgressRef.current = reviewProgress;
-  }, [reviewProgress]);
   useEffect(() => {
     if (!importToast) return;
     const t = setTimeout(() => setImportToast(null), 5000);
@@ -211,9 +232,37 @@ export function App() {
     currentPlyRef.current = currentPly;
   }, [currentPly]);
 
-  const liveOpening = useMemo(() => {
+  const [liveOpening, setLiveOpening] = useState<{ eco: string; name: string }>({
+    eco: '',
+    name: 'Unclassified Opening'
+  });
+  const openingCacheRef = useRef<Map<string, { eco: string; name: string }>>(new Map());
+  useEffect(() => {
     const path = getPathToNode(tree.root, tree.currentId);
-    return detectGameOpening(path.map((n) => n.fen));
+    const fens = path.slice(0, 33).map((n) => n.fen);
+    if (fens.length <= 1) {
+      setLiveOpening({ eco: '', name: 'Unclassified Opening' });
+      return;
+    }
+    const cacheKey = fens[fens.length - 1]!;
+    const cached = openingCacheRef.current.get(cacheKey);
+    if (cached) {
+      setLiveOpening(cached);
+      return;
+    }
+    let cancelled = false;
+    void window.chessReview
+      .detectOpening(fens)
+      .then((res) => {
+        openingCacheRef.current.set(cacheKey, res);
+        if (!cancelled) setLiveOpening(res);
+      })
+      .catch(() => {
+        // Non-fatal fallback
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [tree.root, tree.currentId]);
 
   const boardAnalysisSynced = isAnalysisCurrent(analysis, boardRequestId, historyUci);
@@ -332,9 +381,9 @@ export function App() {
       setAutoReviewStatus(status);
     });
 
-    const unsubReviewComplete = window.chessReview.onReviewComplete((saved) => {
+    const unsubReviewComplete = window.chessReview.onReviewComplete((saved, meta) => {
       setReviewRevision((r) => r + 1);
-      const isManualCompletion = reviewProgressRef.current?.status === 'running';
+      const isManualCompletion = meta?.origin === 'manual';
       const isViewingGame = saved.gameId === activeGameIdRef.current;
 
       if (isManualCompletion || (isViewingGame && currentPlyRef.current === 0)) {
@@ -381,7 +430,7 @@ export function App() {
         reviewedAt: saved.createdAt,
         reviewError: null,
         sourceGameUrl: saved.game.sourceGameUrl ?? null,
-        timeControl: 'unknown'
+        timeControl: classifyTimeControl(saved.game.pgn)
       };
       setLibraryGames((currentGames) => {
         const existingIndex = currentGames.findIndex((game) => game.id === saved.gameId);
@@ -1182,12 +1231,13 @@ export function App() {
   // Also allow setting live best classification on current node if user replays PV1 later
   useEffect(() => {
     if (!currentNode.parentId || currentNode.classification) return;
-    const parentNode = getCurrentNode({ ...tree, currentId: currentNode.parentId });
+    const parentNode = findNode(tree.root, currentNode.parentId);
+    if (!parentNode) return;
     const knownBest = bestMoveByFenRef.current.get(parentNode.fen);
     if (knownBest && knownBest === currentNode.uci) {
       setTree((prev) => setNodeClassification(prev, currentNode.id, 'best'));
     }
-  }, [currentNode.classification, currentNode.id, currentNode.parentId, currentNode.uci, tree]);
+  }, [currentNode.classification, currentNode.id, currentNode.parentId, currentNode.uci, tree.root]);
 
   // Diagnostics handlers
   const handleAnalyzeDiag = useCallback(
@@ -1329,113 +1379,65 @@ export function App() {
 
   return (
     <div className="app-shell flex h-dvh min-h-0 flex-col overflow-hidden text-zinc-100" style={workspaceStyle}>
-      {/* Sci-Fi Tactical HUD Top Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-cyan-400/20 bg-[#060911]/90 px-5 py-0 backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <img
-            src={mainLogo}
-            alt="Chessin' logo"
-            className="h-12 w-12 shrink-0 object-contain"
-          />
-        </div>
+      {/* STITCH: Top Command Bar (Hand-Drawn Black-Metal Frame + Extruded Logo) */}
+      <div className="shrink-0 px-3.5 pt-3 pb-1">
+        <header className="razor-frame">
+          <div className="razor-frame-inner flex flex-wrap items-center justify-between gap-4 px-4 py-2">
+            <BrandExtrudedLogo />
 
-        <nav
-          aria-label="Primary navigation"
-          className="flex flex-wrap items-center justify-end gap-2"
-        >
-          <button
-            type="button"
-            title="Open the analysis board"
-            onClick={() => {
-              setActiveTab('board');
-              triggerBoardAnalysis(tree);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === 'board'
-                ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            Analysis Board
-          </button>
-          <button
-            type="button"
-            title="Open local game library"
-            onClick={() => setLibraryOpen((o) => !o)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              libraryOpen
-                ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-100'
-                : 'border-white/15 bg-[#0b1222]/90 text-zinc-300 hover:border-cyan-400/40'
-            }`}
-          >
-            <Library className="h-3.5 w-3.5" />
-            Library
-          </button>
-          <button
-            type="button"
-            data-testid="open-stats-btn"
-            title="View overall player stats"
-            onClick={() => setActiveTab('stats')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === 'stats'
-                ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5" />
-            Stats
-          </button>
-          <button
-            type="button"
-            title="Open engine diagnostics"
-            onClick={() => setActiveTab('diagnostics')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === 'diagnostics'
-                ? 'bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(0,240,255,0.2)] ring-1 ring-cyan-400/50'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Activity className="h-3.5 w-3.5" />
-            Diagnostics
-          </button>
-          <button
-            type="button"
-            data-testid="open-import-btn"
-            title="Import a local PGN/FEN or fetch games (network required)"
-            onClick={() => setImportModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Import
-          </button>
-          <button
-            type="button"
-            data-testid="open-settings-btn"
-            title="Configure engine and board preferences"
-            onClick={() => setSettingsModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0b1222]/90 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-cyan-400/40"
-          >
-            <Sliders className="h-3.5 w-3.5" />
-            Settings
-          </button>
-          <button
-            type="button"
-            title="About and open-source licenses"
-            onClick={() => setAboutModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-[#0b1222]/90 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10"
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            About
-          </button>
-        </nav>
-      </header>
-
-      <AutoReviewIndicator
-        status={autoReviewStatus}
-        onTogglePause={handleToggleAutoReviewPause}
-        onRetryFailed={handleRetryFailedAutoReviews}
-      />
+            <nav
+              aria-label="Primary navigation"
+              className="flex flex-wrap items-center justify-end gap-1.5"
+            >
+              <button
+                type="button"
+                title="Open the analysis board"
+                onClick={() => {
+                  setActiveTab('board');
+                  triggerBoardAnalysis(tree);
+                }}
+                className={`stitch-nav-btn ${activeTab === 'board' ? 'active' : ''}`}
+              >
+                Analysis Board
+              </button>
+              <button
+                type="button"
+                title="Open local game library"
+                onClick={() => setLibraryOpen((o) => !o)}
+                className={`stitch-nav-btn ${libraryOpen ? 'active' : ''}`}
+              >
+                Library
+              </button>
+              <button
+                type="button"
+                data-testid="open-stats-btn"
+                title="View overall player stats"
+                onClick={() => setActiveTab('stats')}
+                className={`stitch-nav-btn ${activeTab === 'stats' ? 'active' : ''}`}
+              >
+                Stats
+              </button>
+              <button
+                type="button"
+                data-testid="open-settings-btn"
+                title="Configure engine, diagnostics, and appearance preferences"
+                onClick={() => setSettingsModalOpen(true)}
+                className={`stitch-nav-btn ${settingsModalOpen || activeTab === 'diagnostics' ? 'active' : ''}`}
+              >
+                Settings
+              </button>
+              <button
+                type="button"
+                title="About and open-source licenses"
+                onClick={() => setAboutModalOpen(true)}
+                className="stitch-nav-btn"
+              >
+                About
+              </button>
+            </nav>
+          </div>
+        </header>
+      </div>
 
       {importToast && (
         <div
@@ -1492,6 +1494,8 @@ export function App() {
             isOpen={libraryOpen}
             games={libraryGames}
             activeGameId={activeGameId}
+            playerName={activePlayerName}
+            playerAliases={activePlayerAliases}
             externalFilterQuery={libraryFilterJump}
             onExternalFilterConsumed={() => setLibraryFilterJump('')}
             onClose={() => setLibraryOpen(false)}
@@ -1598,47 +1602,79 @@ export function App() {
           </main>
         </div>
       ) : activeTab === 'stats' ? (
-        <StatsView
-          autoReviewStatus={autoReviewStatus}
-          reviewRevision={reviewRevision}
-          onOpenImport={() => setImportModalOpen(true)}
-          onOpenGameReview={handleOpenGameFromStats}
-          onOpenLibraryOpening={handleOpenLibraryOpeningFromStats}
-          onRetryFailed={handleRetryFailedAutoReviews}
-        />
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center p-10 text-xs text-zinc-400">
+              Loading stats…
+            </div>
+          }
+        >
+          <StatsView
+            autoReviewStatus={autoReviewStatus}
+            reviewRevision={reviewRevision}
+            onOpenImport={() => setImportModalOpen(true)}
+            onOpenGameReview={handleOpenGameFromStats}
+            onOpenLibraryOpening={handleOpenLibraryOpeningFromStats}
+            onRetryFailed={handleRetryFailedAutoReviews}
+          />
+        </Suspense>
       ) : (
         <div className="hud-enter flex-1">
-          <DiagnosticsPanel
-            diagnostics={diagnostics}
-            analysis={analysis}
-            stressResult={stressResult}
-            stressRunning={stressRunning}
-            onAnalyze={handleAnalyzeDiag}
-            onStop={handleStop}
-            onRunRapidStress={handleRunRapidStress}
-            onRunBadFenRecoveryTest={handleRunBadFenRecoveryTest}
-            onRunDbCheck={handleRunDbCheck}
-            onSelectBinary={handleSelectBinary}
-            onRestartEngine={handleRestartEngine}
-          />
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center p-10 text-xs text-zinc-400">
+                Loading diagnostics…
+              </div>
+            }
+          >
+            <DiagnosticsPanel
+              diagnostics={diagnostics}
+              analysis={analysis}
+              stressResult={stressResult}
+              stressRunning={stressRunning}
+              onAnalyze={handleAnalyzeDiag}
+              onStop={handleStop}
+              onRunRapidStress={handleRunRapidStress}
+              onRunBadFenRecoveryTest={handleRunBadFenRecoveryTest}
+              onRunDbCheck={handleRunDbCheck}
+              onSelectBinary={handleSelectBinary}
+              onRestartEngine={handleRestartEngine}
+            />
+          </Suspense>
         </div>
       )}
 
       {importModalOpen && (
-        <ImportModal
-          onClose={() => setImportModalOpen(false)}
-          onImportComplete={handleImportComplete}
-        />
+        <Suspense fallback={null}>
+          <ImportModal
+            onClose={() => setImportModalOpen(false)}
+            onImportComplete={handleImportComplete}
+          />
+        </Suspense>
       )}
 
       {settingsModalOpen && (
-        <SettingsModal
-          settings={appSettings}
-          onUpdate={handleUpdateSettings}
-          onClose={() => setSettingsModalOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <SettingsModal
+            settings={appSettings}
+            maxThreads={diagnostics.maxThreads}
+            autoReviewStatus={autoReviewStatus}
+            onToggleAutoReviewPause={handleToggleAutoReviewPause}
+            onRetryFailedAutoReviews={handleRetryFailedAutoReviews}
+            onOpenDiagnostics={() => {
+              setSettingsModalOpen(false);
+              setActiveTab('diagnostics');
+            }}
+            onUpdate={handleUpdateSettings}
+            onClose={() => setSettingsModalOpen(false)}
+          />
+        </Suspense>
       )}
-      {aboutModalOpen && <AboutModal onClose={() => setAboutModalOpen(false)} />}
+      {aboutModalOpen && (
+        <Suspense fallback={null}>
+          <AboutModal onClose={() => setAboutModalOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

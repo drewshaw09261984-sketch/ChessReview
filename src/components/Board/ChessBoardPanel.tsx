@@ -6,13 +6,8 @@ import {
   ChevronLast,
   ChevronLeft,
   ChevronRight,
-  Crosshair,
-  FlipVertical2,
   Pause,
-  Play,
-  RotateCcw,
-  Volume2,
-  VolumeX
+  Play
 } from 'lucide-react';
 import {
   computeBoardArrows,
@@ -31,7 +26,7 @@ import {
 import { EvalBar } from './EvalBar';
 import { MoveBadge } from './MoveBadge';
 import { PromotionModal, type PromotionPiece } from './PromotionModal';
-import { CUSTOM_PIECE_SETS } from '../../assets/pieceSets';
+import { usePieceSet } from '../../assets/pieceSets';
 
 function isLightSquare(square: string): boolean {
   const file = square.charCodeAt(0) - 97;
@@ -220,7 +215,8 @@ export function ChessBoardPanel({
   );
 
   const themeColors = BOARD_THEMES[boardTheme];
-  const customPieces = CUSTOM_PIECE_SETS[pieceStyle];
+  const pieceSet = usePieceSet(pieceStyle);
+  const customPieces = pieceSet?.renderers;
 
   const squareStyles = useMemo(() => {
     const styles: Record<string, CSSProperties> = {};
@@ -418,178 +414,171 @@ export function ChessBoardPanel({
       data-badge-class={destinationBadge?.classification ?? ''}
       className="flex w-fit max-w-full flex-col gap-3"
     >
-      {/* Mechanical-arm / beveled-glass outer tactical clamp */}
-      <div className="relative w-fit rounded-2xl border border-cyan-400/30 bg-[#0b1222]/85 p-3 shadow-[0_0_32px_rgba(0,240,255,0.1)] backdrop-blur-md">
-        {/* Articulated corner clamps */}
-        <span className="pointer-events-none absolute top-1.5 left-1.5 h-3 w-3 rounded-tl border-t-2 border-l-2 border-cyan-400" />
-        <span className="pointer-events-none absolute top-1.5 right-1.5 h-3 w-3 rounded-tr border-t-2 border-r-2 border-cyan-400" />
-        <span className="pointer-events-none absolute bottom-1.5 left-1.5 h-3 w-3 rounded-bl border-b-2 border-l-2 border-cyan-400" />
-        <span className="pointer-events-none absolute right-1.5 bottom-1.5 h-3 w-3 rounded-br border-r-2 border-b-2 border-cyan-400" />
+      {/* STITCH: Hand-Drawn Black-Metal Board Frame */}
+      <div className="razor-frame w-fit">
+        <div className="razor-frame-inner p-3">
+          {preview && (
+            <div className="mb-2 flex items-center justify-center px-1 text-[10px] font-semibold tracking-widest text-cyan-300/80 uppercase">
+              <div className="flex items-center gap-2">
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#00f0ff]" />
+                <span>PREVIEW // {preview.label}</span>
+              </div>
+            </div>
+          )}
 
-        {/* Metallic side arm indicators */}
-        {preview && (
-          <div className="mb-2 flex items-center justify-center px-1 text-[10px] font-semibold tracking-widest text-cyan-300/80 uppercase">
-            <div className="flex items-center gap-2">
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#00f0ff]" />
-              <span>PREVIEW // {preview.label}</span>
+          {/* EvalBar + Flat 2D Chessboard */}
+          <div className="flex w-fit min-w-0 items-stretch justify-start gap-3">
+            <div className="w-5 shrink-0">
+              <EvalBar evalState={evalState} orientation={orientation} />
+            </div>
+
+            <div
+              style={{ width: boardSize, maxWidth: '100%' }}
+              className={`chessboard-wrap aspect-square min-w-0 bg-[#060911] ${pieceFilterClass}`}
+            >
+              <div className="h-full w-full overflow-hidden">
+                <Chessboard options={boardOptions} />
+              </div>
+              {pendingPromotion && (
+                <PromotionModal
+                  color={pendingPromotion.color}
+                  pieceStyle={pieceStyle}
+                  onSelect={handleSelectPromotion}
+                  onCancel={() => setPendingPromotion(null)}
+                />
+              )}
             </div>
           </div>
-        )}
-
-        {/* EvalBar + Flat 2D Chessboard */}
-        <div className="flex w-fit min-w-0 items-stretch justify-start gap-1.5">
-          <div className="w-11 shrink-0">
-            <EvalBar evalState={evalState} orientation={orientation} />
-          </div>
-
-          <div
-            style={{ width: boardSize, maxWidth: '100%' }}
-            className={`relative aspect-square min-w-0 overflow-hidden rounded-lg border border-cyan-500/35 bg-[#060911] p-1 ${pieceFilterClass}`}
-          >
-            <Chessboard options={boardOptions} />
-            {pendingPromotion && (
-              <PromotionModal
-                color={pendingPromotion.color}
-                pieceStyle={pieceStyle}
-                onSelect={handleSelectPromotion}
-                onCancel={() => setPendingPromotion(null)}
-              />
-            )}
-          </div>
         </div>
-
       </div>
 
-      {/* Tactical Transport Bar */}
-      <div className="flex w-full flex-wrap items-center justify-center gap-3 rounded-xl border border-cyan-400/25 bg-[#0b1222]/85 px-2 py-2 backdrop-blur-md">
-        <div className="flex flex-wrap items-center justify-center gap-1.5">
-          <button
-            type="button"
-            title="Start (Home)"
-            disabled={!canGoBack}
-            onClick={onGoStart}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35 max-[420px]:p-1.5"
-          >
-            <ChevronFirst className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            title="Previous move (Left Arrow)"
-            disabled={!canGoBack}
-            onClick={onGoBack}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35 max-[420px]:p-1.5"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            title="Play or pause autoplay (Space)"
-            aria-label={isAutoplaying ? 'Pause autoplay' : 'Play autoplay'}
-            aria-pressed={isAutoplaying}
-            disabled={!isAutoplaying && !canGoForward}
-            onClick={onToggleAutoplay}
-            className="rounded-lg border border-cyan-400/30 bg-[#060911]/80 p-1 text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10 disabled:opacity-35"
-          >
-            {isAutoplaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            title="Next move (Right Arrow)"
-            disabled={!canGoForward}
-            onClick={onGoForward}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35 max-[420px]:p-1.5"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            title="End of line (End)"
-            disabled={!canGoForward}
-            onClick={onGoEnd}
-            className="rounded-lg border border-white/10 bg-[#060911]/80 p-2.5 text-zinc-200 transition hover:border-cyan-400/50 hover:text-cyan-300 disabled:opacity-35 max-[420px]:p-1.5"
-          >
-            <ChevronLast className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            data-testid="cycle-analysis-line"
-            title="Cycle through engine lines 2–5"
-            aria-label={selectedLine === null ? 'Show alternative line: Off' : `Show alternative line ${selectedLine}`}
-            aria-pressed={selectedLine !== null}
-            onClick={onCycleAlternativeLine}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
-              selectedLine !== null
-                ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
-                : 'border-white/10 bg-[#060911]/80 text-zinc-400 hover:border-amber-400/40 hover:text-amber-200'
-            }`}
-          >
-            <Crosshair className="h-4 w-4" />
-            {selectedLine === null ? 'Lines: Off' : `Line #${selectedLine}`}
-          </button>
-        </div>
+      {/* STITCH: Hand-Drawn Black-Metal Tactical Controls Deck */}
+      <div className="razor-frame w-full">
+        <div className="razor-frame-inner stitch-ctrl-deck flex flex-col gap-2">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <div className="justify-self-start whitespace-nowrap font-mono text-[10px] font-semibold text-zinc-400">
+              {currentNode.san ? (
+                <>
+                  MOVE <span className="font-bold text-cyan-300">{currentNode.san}</span>
+                </>
+              ) : (
+                <>
+                  MOVE <span className="font-bold text-zinc-300">Start</span>
+                </>
+              )}
+            </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-1.5">
-          <button
-            type="button"
-            title="Flip board (F)"
-            onClick={onFlip}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-[#060911]/80 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/10"
-          >
-            <FlipVertical2 className="h-4 w-4 shrink-0" />
-            Flip
-          </button>
-          <button
-            type="button"
-            title="Toggle engine arrows"
-            aria-pressed={showArrows}
-            onClick={onToggleArrows}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              showArrows
-                ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200'
-                : 'border-white/10 bg-[#060911]/80 text-zinc-400'
-            }`}
-          >
-            <Crosshair className="h-4 w-4 shrink-0" />
-            Arrows
-          </button>
-          <button
-            type="button"
-            title={muted ? 'Unmute sounds' : 'Mute sounds'}
-            onClick={onToggleMute}
-            aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              muted
-                ? 'border-rose-400/35 bg-rose-950/40 text-rose-200'
-                : 'border-cyan-400/25 bg-[#060911]/80 text-cyan-200 hover:border-cyan-300'
-            }`}
-          >
-            {muted ? (
-              <VolumeX className="h-4 w-4 shrink-0" />
-            ) : (
-              <Volume2 className="h-4 w-4 shrink-0" />
-            )}
-            {muted ? 'Muted' : 'Audio'}
-          </button>
-          <button
-            type="button"
-            title="Reset to starting position"
-            onClick={onResetBoard}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#060911]/80 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-amber-400/40 hover:text-amber-200"
-          >
-            <RotateCcw className="h-4 w-4 shrink-0" />
-            Reset
-          </button>
-        </div>
+            <div className="flex items-center justify-center gap-1.5">
+              <button
+                type="button"
+                title="Start (Home)"
+                disabled={!canGoBack}
+                onClick={onGoStart}
+                className="stitch-ctrl-btn"
+              >
+                <ChevronFirst className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Previous move (Left Arrow)"
+                disabled={!canGoBack}
+                onClick={onGoBack}
+                className="stitch-ctrl-btn"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Play or pause autoplay (Space)"
+                aria-label={isAutoplaying ? 'Pause autoplay' : 'Play autoplay'}
+                aria-pressed={isAutoplaying}
+                disabled={!isAutoplaying && !canGoForward}
+                onClick={onToggleAutoplay}
+                className={`stitch-ctrl-btn ${isAutoplaying ? 'active' : ''}`}
+              >
+                {isAutoplaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                title="Next move (Right Arrow)"
+                disabled={!canGoForward}
+                onClick={onGoForward}
+                className="stitch-ctrl-btn"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="End of line (End)"
+                disabled={!canGoForward}
+                onClick={onGoEnd}
+                className="stitch-ctrl-btn"
+              >
+                <ChevronLast className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
-        <div role="group" aria-label="Board arrow legend" className="flex flex-col gap-2">
-          <span className="inline-flex min-w-[56px] items-center gap-1.5 border border-sky-400/40 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
-            Best
-          </span>
-          <span className="inline-flex min-w-[56px] items-center gap-1.5 border border-emerald-400/40 bg-emerald-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-            Played
-          </span>
+            <div
+              role="group"
+              aria-label="Board arrow legend"
+              className="flex items-center justify-self-end gap-2.5 font-mono text-[10px] font-semibold"
+            >
+              <span className="text-emerald-400">• Best</span>
+              <span className="text-sky-400">• Played</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1.5">
+            <button
+              type="button"
+              data-testid="cycle-analysis-line"
+              title="Cycle through engine lines 2–5"
+              aria-label={
+                selectedLine === null
+                  ? 'Show alternative line: Off'
+                  : `Show alternative line ${selectedLine}`
+              }
+              aria-pressed={selectedLine !== null}
+              onClick={onCycleAlternativeLine}
+              className={`stitch-ctrl-btn ${selectedLine !== null ? 'active' : ''}`}
+            >
+              {selectedLine === null ? 'Lines: Off' : `Line #${selectedLine}`}
+            </button>
+            <button
+              type="button"
+              title="Flip board (F)"
+              onClick={onFlip}
+              className={`stitch-ctrl-btn ${orientation === 'black' ? 'active' : ''}`}
+            >
+              Flip
+            </button>
+            <button
+              type="button"
+              title="Toggle engine arrows"
+              aria-pressed={showArrows}
+              onClick={onToggleArrows}
+              className={`stitch-ctrl-btn ${showArrows ? 'active' : ''}`}
+            >
+              Arrows
+            </button>
+            <button
+              type="button"
+              title={muted ? 'Unmute sounds' : 'Mute sounds'}
+              onClick={onToggleMute}
+              aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
+              className={`stitch-ctrl-btn ${!muted ? 'active' : ''}`}
+            >
+              {muted ? 'Muted' : 'Audio'}
+            </button>
+            <button
+              type="button"
+              title="Reset to starting position"
+              onClick={onResetBoard}
+              className="stitch-ctrl-btn"
+            >
+              Reset
+            </button>
+          </div>
         </div>
       </div>
     </div>

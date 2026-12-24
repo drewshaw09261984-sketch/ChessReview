@@ -8,7 +8,7 @@ Stockfish 19 is distributed as a separate engine binary under the GNU General Pu
 
 ## Opening data
 
-Opening names and ECO entries in `src/data/openings.json` are derived from `lichess-org/chess-openings`, dedicated to the public domain under CC0 1.0 Universal: <https://github.com/lichess-org/chess-openings>.
+Opening names and ECO entries in `shared/data/openings.json` are derived from `lichess-org/chess-openings`, dedicated to the public domain under CC0 1.0 Universal: <https://github.com/lichess-org/chess-openings>.
 
 ## UI libraries and assets
 
@@ -18,4 +18,4 @@ Opening names and ECO entries in `src/data/openings.json` are derived from `lich
 
 ## Code signing
 
-Phase 7 builds remain unsigned; no signing certificate or publisher identity is configured. Code signing is deferred until a distribution identity is selected and must be revisited before public release. The unsigned Windows NSIS installer is written to `release/Chessin Setup 0.1.0.exe`.
+Phase 7 builds remain unsigned; no signing certificate or publisher identity is configured. Code signing is deferred until a distribution identity is selected and must be revisited before public release. The unsigned Windows NSIS installer is written to `release/Chessin Setup.exe`.

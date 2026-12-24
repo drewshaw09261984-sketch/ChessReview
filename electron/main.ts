@@ -3,13 +3,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
+import { PROD_CSP } from '../shared/csp';
 import { validatePositionInput } from '../shared/fenValidation';
+import { detectGameOpening } from '../shared/openings';
 import {
   IPC_CHANNELS,
   type AnalyzeAck,
   type AnalyzeRequest,
   type DrillEvaluateRequest,
   type DrillEvaluateResponse,
+  type ReviewCompleteMeta,
   type StartReviewAck,
   type StartReviewRequest
 } from '../shared/ipc';
@@ -20,6 +23,7 @@ import {
   isAppThemeId,
   isBoardThemeId,
   isPieceStyleId,
+  MOVE_CLASS_META,
   REVIEW_PRESET_NODES,
   type AnalysisSnapshot,
   type AppSettings,
@@ -31,6 +35,7 @@ import {
   type GameRecord,
   type ImportResult,
   type LibraryGameItem,
+  type MoveClass,
   type PieceStyleId,
   type PlayerSettings,
   type PlayerStatsSnapshot,
@@ -38,10 +43,12 @@ import {
   type ReviewProgressEvent,
   type SavedReviewListItem,
   type SavedReviewRecord,
+  type Score,
   type StatsColorFilter,
   type StatsFilter,
   type StatsTimeControlFilter,
-  type StatsTimeRange
+  type StatsTimeRange,
+  type TerminalState
 } from '../shared/types';
 import { AppDatabase } from './db/database';
 import { AutoReviewQueue } from './engine/autoReviewQueue';
@@ -56,9 +63,11 @@ import { parsePgnOrFenBulk } from './import/pgnFen';
 const MAX_FEN_LENGTH = 256;
 const MAX_MOVES_LENGTH = 1024;
 const MAX_UCI_MOVE_LENGTH = 8;
-
-const PROD_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';";
+const MAX_PGN_LENGTH = 512 * 1024;
+const MAX_ALIASES = 50;
+const MAX_ALIAS_LENGTH = 80;
+const MAX_CORES = Math.max(1, os.cpus().length || 16);
+const UCI_MOVE_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 
 let mainWindow: BrowserWindow | null = null;
 let liveController: LiveEngineController | null = null;
@@ -111,6 +120,7 @@ function getDiagnosticsState(): DiagnosticsState {
       status: 'uninitialized',
       engineError: null,
       threads: 1,
+      maxThreads: MAX_CORES,
       hashMb: 128,
       db: lastDbStatus
     };
@@ -121,10 +131,95 @@ function getDiagnosticsState(): DiagnosticsState {
   };
 }
 
-function broadcastToRenderer<T>(channel: string, payload: T): void {
+function broadcastToRenderer(channel: string, ...args: unknown[]): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, payload);
+    mainWindow.webContents.send(channel, ...args);
   }
+}
+
+function isValidScore(value: unknown): value is Score {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Record<string, unknown>;
+  if ('cp' in obj && !('mate' in obj)) {
+    return typeof obj.cp === 'number' && Number.isFinite(obj.cp) && Math.abs(obj.cp) <= 1_000_000;
+  }
+  if ('mate' in obj && !('cp' in obj)) {
+    return typeof obj.mate === 'number' && Number.isSafeInteger(obj.mate) && Math.abs(obj.mate) <= 1000;
+  }
+  return false;
+}
+
+function isValidTerminalState(value: unknown): value is TerminalState | null {
+  if (value === null) return true;
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Record<string, unknown>;
+  const validOutcome =
+    obj.outcome === 'checkmate' || obj.outcome === 'stalemate' || obj.outcome === 'draw';
+  const validWinner = obj.winner === 'w' || obj.winner === 'b' || obj.winner === null;
+  return validOutcome && validWinner;
+}
+
+function isMoveClass(value: unknown): value is MoveClass {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(MOVE_CLASS_META, value);
+}
+
+function validateDrillEvaluatePayload(raw: unknown): DrillEvaluateRequest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.fenBefore !== 'string' || obj.fenBefore.length === 0 || obj.fenBefore.length > MAX_FEN_LENGTH) {
+    return null;
+  }
+  if (typeof obj.attemptUci !== 'string' || !UCI_MOVE_RE.test(obj.attemptUci)) {
+    return null;
+  }
+  if (obj.moverColor !== 'w' && obj.moverColor !== 'b') {
+    return null;
+  }
+  if (typeof obj.actualMoveUci !== 'string' || obj.actualMoveUci.length > MAX_UCI_MOVE_LENGTH) {
+    return null;
+  }
+  if (typeof obj.actualMoveSan !== 'string' || obj.actualMoveSan.length > 32) {
+    return null;
+  }
+  if (!isMoveClass(obj.classification)) {
+    return null;
+  }
+  if (!isValidScore(obj.beforeScore)) {
+    return null;
+  }
+  if (!isValidTerminalState(obj.beforeTerminal)) {
+    return null;
+  }
+  if (!Array.isArray(obj.bestPv) || obj.bestPv.length > 128) {
+    return null;
+  }
+  const cleanPv: string[] = [];
+  for (const m of obj.bestPv) {
+    if (typeof m !== 'string' || m.length > MAX_UCI_MOVE_LENGTH) {
+      return null;
+    }
+    cleanPv.push(m);
+  }
+  if (typeof obj.bestSan !== 'string' || obj.bestSan.length > 32) {
+    return null;
+  }
+  if (obj.secondScore !== null && !isValidScore(obj.secondScore)) {
+    return null;
+  }
+
+  return {
+    fenBefore: obj.fenBefore,
+    attemptUci: obj.attemptUci,
+    moverColor: obj.moverColor,
+    actualMoveUci: obj.actualMoveUci,
+    actualMoveSan: obj.actualMoveSan,
+    classification: obj.classification,
+    beforeScore: obj.beforeScore,
+    beforeTerminal: obj.beforeTerminal,
+    bestPv: cleanPv,
+    bestSan: obj.bestSan,
+    secondScore: obj.secondScore
+  };
 }
 
 function validateAnalyzePayload(raw: unknown): AnalyzeRequest | null {
@@ -180,7 +275,7 @@ function validateStartReviewPayload(raw: unknown): StartReviewRequest | null {
   ) {
     return null;
   }
-  if (typeof obj.pgn !== 'string' || obj.pgn.trim().length === 0) {
+  if (typeof obj.pgn !== 'string' || obj.pgn.trim().length === 0 || obj.pgn.length > MAX_PGN_LENGTH) {
     return null;
   }
   if (!isReviewPreset(obj.preset)) {
@@ -216,7 +311,7 @@ function initializeServices(): void {
   appDb = new AppDatabase(app.getPath('userData'));
   lastDbStatus = appDb.runHealthCheck();
   importClient = new SerializedImportHttpClient();
-  reviewPool = new ReviewPool();
+  reviewPool = new ReviewPool({ keepWarmMs: 25_000 });
 
   const initialSettings = appDb.getAppSettings(defaultThreadCount());
 
@@ -246,9 +341,12 @@ function initializeServices(): void {
       broadcastToRenderer(IPC_CHANNELS.AUTO_REVIEW_ON_STATUS, status);
     },
     onGameReviewed: (saved: SavedReviewRecord) => {
-      lastDbStatus = appDb?.runHealthCheck() ?? lastDbStatus;
+      if (lastDbStatus && appDb) {
+        lastDbStatus = { ...lastDbStatus, rowCount: appDb.getReviewCount() };
+      }
       broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, getDiagnosticsState());
-      broadcastToRenderer(IPC_CHANNELS.REVIEW_ON_COMPLETE, saved);
+      const meta: ReviewCompleteMeta = { origin: 'auto' };
+      broadcastToRenderer(IPC_CHANNELS.REVIEW_ON_COMPLETE, saved, meta);
     }
   });
 
@@ -372,7 +470,7 @@ function registerIpcHandlers(): void {
     reviewPool?.cancel();
   });
 
-  ipcMain.handle(IPC_CHANNELS.REVIEW_START, (_event, rawPayload: unknown): StartReviewAck => {
+  ipcMain.handle(IPC_CHANNELS.REVIEW_START, async (_event, rawPayload: unknown): Promise<StartReviewAck> => {
     const req = validateStartReviewPayload(rawPayload);
     if (!req) {
       return {
@@ -426,7 +524,15 @@ function registerIpcHandlers(): void {
       req.sourceId ??
       createHash('sha256').update(parsed.pgn).digest('hex').slice(0, 24);
 
-    autoReviewQueue?.beginUserYield();
+    await autoReviewQueue?.beginUserYieldAndWait();
+    if (reviewPool.isActive()) {
+      autoReviewQueue?.endUserYield();
+      return {
+        accepted: false,
+        reviewRequestId: req.reviewRequestId,
+        error: 'A game review is already running.'
+      };
+    }
     liveController.pause();
 
     const pool = reviewPool;
@@ -434,28 +540,29 @@ function registerIpcHandlers(): void {
     const engineName = identity.idName ?? 'Stockfish 19';
     const total = parsed.tasks.length;
 
-    broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+    broadcastToRenderer(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
       reviewRequestId: req.reviewRequestId,
       completed: 0,
       total,
       percent: 0,
       status: 'running'
-    });
+    } satisfies ReviewProgressEvent);
 
     void pool
       .runReview({
         binaryPath,
         tasks: parsed.tasks,
+        allMovesUci: parsed.allMovesUci,
         nodes,
         threads,
         onProgress: (prog) => {
-          broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+          broadcastToRenderer(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
             reviewRequestId: req.reviewRequestId,
             completed: prog.completed,
             total: prog.total,
             percent: prog.percent,
             status: 'running'
-          });
+          } satisfies ReviewProgressEvent);
         }
       })
       .then((positions) => {
@@ -479,35 +586,39 @@ function registerIpcHandlers(): void {
 
         lastDbStatus = db.runHealthCheck();
         broadcastToRenderer(IPC_CHANNELS.ENGINE_ON_DIAGNOSTICS_UPDATE, getDiagnosticsState());
-        broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+        broadcastToRenderer(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
           reviewRequestId: req.reviewRequestId,
           completed: total,
           total,
           percent: 100,
           status: 'completed',
           savedReviewId: saved.id
-        });
-        broadcastToRenderer<SavedReviewRecord>(IPC_CHANNELS.REVIEW_ON_COMPLETE, saved);
+        } satisfies ReviewProgressEvent);
+        const meta: ReviewCompleteMeta = {
+          origin: 'manual',
+          reviewRequestId: req.reviewRequestId
+        };
+        broadcastToRenderer(IPC_CHANNELS.REVIEW_ON_COMPLETE, saved, meta);
       })
       .catch((err: unknown) => {
         if (err instanceof ReviewCancelledError) {
-          broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+          broadcastToRenderer(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
             reviewRequestId: req.reviewRequestId,
             completed: 0,
             total,
             percent: 0,
             status: 'cancelled'
-          });
+          } satisfies ReviewProgressEvent);
           return;
         }
-        broadcastToRenderer<ReviewProgressEvent>(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
+        broadcastToRenderer(IPC_CHANNELS.REVIEW_ON_PROGRESS, {
           reviewRequestId: req.reviewRequestId,
           completed: 0,
           total,
           percent: 0,
           status: 'error',
           error: err instanceof Error ? err.message : 'Review failed.'
-        });
+        } satisfies ReviewProgressEvent);
       })
       .finally(() => {
         liveController?.resume();
@@ -582,9 +693,13 @@ function registerIpcHandlers(): void {
     }
     const obj = raw as Record<string, unknown>;
     const primaryPlayer =
-      typeof obj.primaryPlayer === 'string' ? obj.primaryPlayer : null;
+      typeof obj.primaryPlayer === 'string' && obj.primaryPlayer.length <= MAX_ALIAS_LENGTH
+        ? obj.primaryPlayer
+        : null;
     const playerAliases = Array.isArray(obj.playerAliases)
-      ? obj.playerAliases.filter((a): a is string => typeof a === 'string').slice(0, 50)
+      ? obj.playerAliases
+          .filter((a): a is string => typeof a === 'string' && a.length <= MAX_ALIAS_LENGTH)
+          .slice(0, MAX_ALIASES)
       : [];
     return appDb.savePlayerSettings({ primaryPlayer, playerAliases });
   });
@@ -617,11 +732,13 @@ function registerIpcHandlers(): void {
     const player =
       obj.player === null
         ? null
-        : typeof obj.player === 'string'
+        : typeof obj.player === 'string' && obj.player.length <= MAX_ALIAS_LENGTH
           ? obj.player
           : savedPlayer.primaryPlayer;
     const aliases = Array.isArray(obj.aliases)
-      ? obj.aliases.filter((a): a is string => typeof a === 'string')
+      ? obj.aliases
+          .filter((a): a is string => typeof a === 'string' && a.length <= MAX_ALIAS_LENGTH)
+          .slice(0, MAX_ALIASES)
       : savedPlayer.playerAliases;
 
     const filter: StatsFilter = { player, aliases, timeRange, color, timeControl };
@@ -629,7 +746,7 @@ function registerIpcHandlers(): void {
       return computePlayerStats([], [], filter);
     }
 
-    const library = db.listLibraryGames();
+    const library = db.listGamesForStatsCoverage();
     const reviewed = db.getReviewedGamesForStats();
     return computePlayerStats(library, reviewed, filter);
   });
@@ -1075,13 +1192,28 @@ function registerIpcHandlers(): void {
     return nextSettings;
   });
 
+  ipcMain.handle(IPC_CHANNELS.OPENING_DETECT, (_event, rawFens: unknown): { eco: string; name: string } => {
+    if (!Array.isArray(rawFens)) {
+      return { eco: '', name: 'Unclassified Opening' };
+    }
+    const cleanFens: string[] = [];
+    for (let i = 0; i < Math.min(rawFens.length, 33); i++) {
+      const item = rawFens[i];
+      if (typeof item !== 'string' || item.length > MAX_FEN_LENGTH) {
+        return { eco: '', name: 'Unclassified Opening' };
+      }
+      cleanFens.push(item);
+    }
+    return detectGameOpening(cleanFens);
+  });
+
   ipcMain.handle(
     IPC_CHANNELS.DRILL_EVALUATE_MOVE,
     async (_event, rawReq: unknown): Promise<DrillEvaluateResponse> => {
-      if (!rawReq || typeof rawReq !== 'object') {
+      const req = validateDrillEvaluatePayload(rawReq);
+      if (!req) {
         return { accepted: false, delta: 100, reason: 'Invalid drill payload.' };
       }
-      const req = rawReq as DrillEvaluateRequest;
       const validated = validatePositionInput(req.fenBefore, [req.attemptUci]);
       if (!validated.ok) {
         return { accepted: false, delta: 100, reason: validated.error };
@@ -1121,7 +1253,15 @@ function registerIpcHandlers(): void {
         };
       }
 
-      autoReviewQueue?.beginUserYield();
+      await autoReviewQueue?.beginUserYieldAndWait();
+      if (reviewPool.isActive()) {
+        autoReviewQueue?.endUserYield();
+        return {
+          accepted: false,
+          delta: 100,
+          reason: 'Engine is busy or missing — try playing the best move.'
+        };
+      }
       liveController?.pause();
       try {
         const [scored] = await reviewPool.runReview({
@@ -1252,7 +1392,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   autoReviewQueue?.dispose();
-  reviewPool?.cancel();
+  reviewPool?.dispose();
   liveController?.dispose();
   appDb?.close();
 });

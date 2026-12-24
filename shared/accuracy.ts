@@ -1,4 +1,3 @@
-import { Chess } from 'chess.js';
 import type { GamePhase, MoveClass, MoveClassCounts, SideSummary } from './types';
 import { estimateElo, type EloRatings } from './elo';
 
@@ -69,20 +68,26 @@ export function computeGameAccuracy(
 
 /**
  * Endgame if <= 6 pieces excluding kings and pawns; else opening if ply <= 20; else middlegame.
+ * Fast zero-allocation implementation scanning the FEN board field directly.
  */
 export function getGamePhase(fen: string, ply: number): GamePhase {
-  const chess = new Chess(fen);
+  const spaceIdx = fen.indexOf(' ');
+  const board = spaceIdx > 0 ? fen.slice(0, spaceIdx) : fen;
   let minorAndMajorCount = 0;
-  for (const row of chess.board()) {
-    for (const cell of row) {
-      if (cell && cell.type !== 'k' && cell.type !== 'p') {
-        minorAndMajorCount++;
+  for (let i = 0; i < board.length; i++) {
+    const ch = board.charCodeAt(i);
+    // Q=81 R=82 B=66 N=78 q=113 r=114 b=98 n=110
+    if (
+      ch === 81 || ch === 82 || ch === 66 || ch === 78 ||
+      ch === 113 || ch === 114 || ch === 98 || ch === 110
+    ) {
+      minorAndMajorCount++;
+      if (minorAndMajorCount > 6) {
+        return ply <= 20 ? 'opening' : 'middlegame';
       }
     }
   }
-  if (minorAndMajorCount <= 6) return 'endgame';
-  if (ply <= 20) return 'opening';
-  return 'middlegame';
+  return 'endgame';
 }
 
 export function createEmptyMoveClassCounts(): MoveClassCounts {

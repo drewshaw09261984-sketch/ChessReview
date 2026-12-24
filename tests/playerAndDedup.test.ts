@@ -251,7 +251,7 @@ describe('Deduplication & URL canonicalization', () => {
   });
 });
 
-describe('V1 -> V2 migration with pre-existing duplicates', () => {
+describe('V1 -> V3 migration with pre-existing duplicates', () => {
   it('backfills game_hash, source_game_url, and review_status without crashing or deleting data', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crp-v1-mig-'));
     tempDirs.push(dir);
@@ -309,7 +309,7 @@ describe('V1 -> V2 migration with pre-existing duplicates', () => {
 
     const migrated = new AppDatabase(dir);
     try {
-      expect(migrated.getUserVersion()).toBe(2);
+      expect(migrated.getUserVersion()).toBe(3);
       expect(migrated.getPreExistingDuplicateCount()).toBe(1);
       // Zero data silently deleted
       const games = migrated.listLibraryGames();

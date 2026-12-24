@@ -53,50 +53,13 @@ export interface ClassifiedMoveResult {
   metadata: MoveClassificationMetadata;
 }
 
-function isMoveRecapture(
-  fenBefore: string,
-  moveUci: string,
-  prevMoveUci: string | null,
-  prevMoveWasCapture: boolean
-): boolean {
-  if (!prevMoveWasCapture || !prevMoveUci || prevMoveUci.length < 4) return false;
-  const prevTo = prevMoveUci.slice(2, 4);
-  const currentTo = moveUci.slice(2, 4);
-  if (currentTo !== prevTo) return false;
-
-  const chess = new Chess(fenBefore);
-  const from = moveUci.slice(0, 2);
-  const to = moveUci.slice(2, 4);
-  const promotion = moveUci.length === 5 ? moveUci[4] : undefined;
-  try {
-    const move = chess.move(promotion ? { from, to, promotion } : { from, to });
-    return move.isCapture();
-  } catch {
-    return false;
-  }
-}
-
-function isCaptureMove(fenBefore: string, moveUci: string): boolean {
-  const chess = new Chess(fenBefore);
-  const from = moveUci.slice(0, 2);
-  const to = moveUci.slice(2, 4);
-  const promotion = moveUci.length === 5 ? moveUci[4] : undefined;
-  try {
-    const move = chess.move(promotion ? { from, to, promotion } : { from, to });
-    return move.isCapture();
-  } catch {
-    return false;
-  }
-}
-
 function isRetreatMove(moveUci: string, moverColor: 'w' | 'b'): boolean {
   const fromRank = Number.parseInt(moveUci[1] ?? '1', 10);
   const toRank = Number.parseInt(moveUci[3] ?? '1', 10);
   return moverColor === 'w' ? toRank < fromRank : toRank > fromRank;
 }
 
-function attackedValuableSquares(fen: string, attackerColor: 'w' | 'b'): Set<string> {
-  const chess = new Chess(fen);
+function attackedValuableSquares(chess: Chess, attackerColor: 'w' | 'b'): Set<string> {
   const board = chess.board();
   const attacked = new Set<string>();
   for (let rowIndex = 0; rowIndex < 8; rowIndex++) {
@@ -120,10 +83,14 @@ function attackedValuableSquares(fen: string, attackerColor: 'w' | 'b'): Set<str
   return attacked;
 }
 
-function createsFork(fenBefore: string, fenAfter: string, moverColor: 'w' | 'b'): boolean {
-  const chessAfter = new Chess(fenAfter);
-  const priorAttacks = attackedValuableSquares(fenBefore, moverColor);
-  const newAttacks = [...attackedValuableSquares(fenAfter, moverColor)].filter(
+function createsFork(
+  chessBefore: Chess,
+  chessAfter: Chess,
+  priorAttacks: Set<string>,
+  moverColor: 'w' | 'b'
+): boolean {
+  void chessBefore;
+  const newAttacks = [...attackedValuableSquares(chessAfter, moverColor)].filter(
     (square) => !priorAttacks.has(square)
   );
   return newAttacks.length >= 2 || (chessAfter.isCheck() && newAttacks.length >= 1);
@@ -131,18 +98,36 @@ function createsFork(fenBefore: string, fenAfter: string, moverColor: 'w' | 'b')
 
 type TacticalThreat = 'sacrifice' | 'fork' | 'mate';
 
-function getTacticalThreats(
-  fenBefore: string,
-  fenAfter: string,
-  moveUci: string,
-  moverColor: 'w' | 'b',
-  hasForcedMate: boolean
-): Set<TacticalThreat> {
+function getTacticalThreats(params: {
+  fenBefore: string;
+  fenAfter: string;
+  chessBefore: Chess;
+  chessAfter: Chess;
+  priorAttacks: Set<string>;
+  moveUci: string;
+  moverColor: 'w' | 'b';
+  hasForcedMate: boolean;
+  precomputedIsSacrifice?: boolean;
+}): Set<TacticalThreat> {
+  const {
+    fenBefore,
+    fenAfter,
+    chessBefore,
+    chessAfter,
+    priorAttacks,
+    moveUci,
+    moverColor,
+    hasForcedMate,
+    precomputedIsSacrifice
+  } = params;
   const threats = new Set<TacticalThreat>();
-  if (computeSacrificeMargin(fenBefore, fenAfter, moveUci) >= 2) {
+  const isSac =
+    precomputedIsSacrifice ??
+    computeSacrificeMargin(fenBefore, fenAfter, moveUci, chessAfter) >= 2;
+  if (isSac) {
     threats.add('sacrifice');
   }
-  if (createsFork(fenBefore, fenAfter, moverColor)) {
+  if (createsFork(chessBefore, chessAfter, priorAttacks, moverColor)) {
     threats.add('fork');
   }
   if (hasForcedMate) {
@@ -151,14 +136,14 @@ function getTacticalThreats(
   return threats;
 }
 
-function getFenAfterMove(fen: string, moveUci: string): string | null {
+function getAfterChess(fen: string, moveUci: string): { fen: string; chess: Chess } | null {
   const chess = new Chess(fen);
   const from = moveUci.slice(0, 2);
   const to = moveUci.slice(2, 4);
   const promotion = moveUci.length === 5 ? moveUci[4] : undefined;
   try {
     chess.move(promotion ? { from, to, promotion } : { from, to });
-    return chess.fen();
+    return { fen: chess.fen(), chess };
   } catch {
     return null;
   }
@@ -208,31 +193,48 @@ export function classifyMove(input: ClassifyMoveInput): ClassifiedMoveResult {
   const pvGap = Math.max(0, beforeEp - altEp);
 
   const chessBefore = new Chess(fenBefore);
-  const isCapture = chessBefore
-    .moves({ verbose: true })
-    .some((move) => `${move.from}${move.to}${move.promotion ?? ''}` === moveUci && move.isCapture());
-  const isRecapture = isMoveRecapture(fenBefore, moveUci, prevMoveUci, prevMoveWasCapture);
+  const legalMovesBefore = chessBefore.moves({ verbose: true });
+  const matchedMove = legalMovesBefore.find(
+    (move) => `${move.from}${move.to}${move.promotion ?? ''}` === moveUci
+  );
+  const isCapture = matchedMove?.isCapture() ?? false;
+  const isRecapture =
+    isCapture &&
+    prevMoveWasCapture &&
+    prevMoveUci !== null &&
+    prevMoveUci.length >= 4 &&
+    moveUci.slice(2, 4) === prevMoveUci.slice(2, 4);
   const isRetreat = isRetreatMove(moveUci, moverColor);
-  const isSacrifice = computeSacrificeMargin(fenBefore, fenAfter, moveUci) >= 2;
-  const tacticalThreats = getTacticalThreats(
+  const chessAfter = new Chess(fenAfter);
+  const isSacrifice = computeSacrificeMargin(fenBefore, fenAfter, moveUci, chessAfter) >= 2;
+  const priorAttacks = attackedValuableSquares(chessBefore, moverColor);
+  const tacticalThreats = getTacticalThreats({
     fenBefore,
     fenAfter,
+    chessBefore,
+    chessAfter,
+    priorAttacks,
     moveUci,
     moverColor,
-    isForcedMateFor(afterScore, afterTerminal, moverColor)
-  );
+    hasForcedMate: isForcedMateFor(afterScore, afterTerminal, moverColor),
+    precomputedIsSacrifice: isSacrifice
+  });
   const createsThreat = tacticalThreats.size > 0;
-  const bestMoveFen =
-    bestMoveUci && bestMoveUci !== moveUci ? getFenAfterMove(fenBefore, bestMoveUci) : null;
-  const bestMoveThreats = bestMoveFen && bestMoveUci
-    ? getTacticalThreats(
-        fenBefore,
-        bestMoveFen,
-        bestMoveUci,
-        moverColor,
-        isForcedMateFor(beforeScore, beforeTerminal, moverColor)
-      )
-    : new Set<TacticalThreat>();
+  const bestMoveResult =
+    bestMoveUci && bestMoveUci !== moveUci ? getAfterChess(fenBefore, bestMoveUci) : null;
+  const bestMoveThreats =
+    bestMoveResult && bestMoveUci
+      ? getTacticalThreats({
+          fenBefore,
+          fenAfter: bestMoveResult.fen,
+          chessBefore,
+          chessAfter: bestMoveResult.chess,
+          priorAttacks,
+          moveUci: bestMoveUci,
+          moverColor,
+          hasForcedMate: isForcedMateFor(beforeScore, beforeTerminal, moverColor)
+        })
+      : new Set<TacticalThreat>();
   const hasDistinctThreat = [...tacticalThreats].some((threat) => !bestMoveThreats.has(threat));
 
   const accuracy = computeMoveAccuracy(epLoss * 100);
@@ -275,7 +277,7 @@ export function classifyMove(input: ClassifyMoveInput): ClassifiedMoveResult {
     afterEp >= 0.35 &&
     beforeEp < 0.985 &&
     altEp < 0.65 &&
-    new Chess(fenBefore).moves().length >= 2
+    legalMovesBefore.length >= 2
   ) {
     return makeResult('brilliant', 'Good piece sacrifice');
   }
@@ -361,7 +363,8 @@ export function gradeGamePositions(
       throw new Error(`Missing moveUci at ply ${currPos.ply}`);
     }
 
-    const moverColor = new Chess(prevPos.fen).turn();
+    const turnToken = prevPos.fen.split(' ')[1];
+    const moverColor: 'w' | 'b' = turnToken === 'b' ? 'b' : 'w';
     const yourWinProbBeforeOppError =
       prevMoverBeforeWhiteWinProb === null
         ? null
@@ -408,7 +411,7 @@ export function gradeGamePositions(
 
     prevMoverBeforeWhiteWinProb = scoreToWhiteWinProb(prevPos.bestScore, prevPos.terminal);
     prevDelta = result.delta;
-    prevMoveWasCapture = isCaptureMove(prevPos.fen, moveUci);
+    prevMoveWasCapture = result.metadata.isCapture;
     prevMoveUci = moveUci;
   }
 

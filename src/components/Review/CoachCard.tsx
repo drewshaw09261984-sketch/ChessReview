@@ -1,8 +1,9 @@
 import { motion } from 'framer-motion';
-import { Bot, Play, Square } from 'lucide-react';
+import { Play, Square } from 'lucide-react';
 import type { CoachFeedback } from '../../../shared/coach';
 import type { MoveClass } from '../../../shared/types';
 import { MoveBadge } from '../Board/MoveBadge';
+import { NotchPlate } from '../Layout/StitchChrome';
 
 interface CoachCardProps {
   ply: number;
@@ -32,20 +33,18 @@ export function CoachCard({
       data-ply={ply}
       data-accuracy={accuracy?.toFixed(1) ?? ''}
       data-coach-tag={feedback.tag}
-      className="rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
+      className="razor-frame"
     >
-      <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-cyan-400/15 pb-1.5">
-        <div className="col-start-2 flex items-center gap-2">
-          <Bot className="h-4 w-4 text-cyan-300" />
-          <span className="text-xs font-semibold tracking-wider text-cyan-300 uppercase">
-            Tactical Coach
-          </span>
-        </div>
+      <div className="flex flex-col gap-2 px-3 pt-2 pb-3">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+          <div className="col-start-2 flex justify-center">
+            <NotchPlate label="TACTICAL COACH" width={188} fontSize={10.5} letterSpacing={1.8} />
+          </div>
 
-        <div className="col-start-3 flex items-center justify-self-end gap-2 text-xs">
-          {classification && <MoveBadge classification={classification} size="inline" />}
+          <div className="col-start-3 flex items-center justify-self-end gap-2 text-xs">
+            {classification && <MoveBadge classification={classification} size="inline" />}
+          </div>
         </div>
-      </div>
 
       <div className="space-y-2">
         <div className="text-xs font-semibold text-zinc-100">{feedback.headline}</div>
@@ -100,6 +99,7 @@ export function CoachCard({
             )}
           </div>
         )}
+      </div>
       </div>
     </section>
   );

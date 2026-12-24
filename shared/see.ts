@@ -14,7 +14,7 @@ interface CellPiece {
   color: Color;
 }
 
-type BoardGrid = Array<Array<CellPiece | null>>;
+export type BoardGrid = Array<Array<CellPiece | null>>;
 
 function squareToCoords(square: string): { rank: number; file: number } {
   const file = square.charCodeAt(0) - 97; // 0..7 (a..h)
@@ -26,10 +26,34 @@ function inBounds(rank: number, file: number): boolean {
   return rank >= 0 && rank < 8 && file >= 0 && file < 8;
 }
 
-function buildGrid(chess: Chess): BoardGrid {
-  return chess.board().map((row) =>
-    row.map((cell) => (cell ? { type: cell.type, color: cell.color } : null))
-  );
+export function parseFenGrid(fen: string): BoardGrid {
+  const spaceIdx = fen.indexOf(' ');
+  const placement = spaceIdx > 0 ? fen.slice(0, spaceIdx) : fen;
+  const grid: BoardGrid = Array.from({ length: 8 }, () => new Array<CellPiece | null>(8).fill(null));
+  let rank = 0;
+  let file = 0;
+  for (let i = 0; i < placement.length; i++) {
+    const ch = placement.charCodeAt(i);
+    if (ch === 47) { // '/'
+      rank++;
+      file = 0;
+    } else if (ch >= 49 && ch <= 56) { // '1'..'8'
+      file += ch - 48;
+    } else if (rank < 8 && file < 8) {
+      const lower = ch >= 65 && ch <= 90 ? ch + 32 : ch;
+      const color: Color = ch >= 65 && ch <= 90 ? 'w' : 'b';
+      const type = String.fromCharCode(lower) as PieceSymbol;
+      if (type === 'p' || type === 'n' || type === 'b' || type === 'r' || type === 'q' || type === 'k') {
+        grid[rank]![file] = { type, color };
+        file++;
+      }
+    }
+  }
+  return grid;
+}
+
+function cloneGrid(grid: BoardGrid): BoardGrid {
+  return grid.map((row) => row.slice());
 }
 
 const KNIGHT_OFFSETS: ReadonlyArray<readonly [number, number]> = [
@@ -56,6 +80,8 @@ const DIAG_DIRS: ReadonlyArray<readonly [number, number]> = [
   [1, -1],
   [1, 1]
 ];
+
+const ALL_DIRS: ReadonlyArray<readonly [number, number]> = [...DIAG_DIRS, ...ORTHO_DIRS];
 
 const KING_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [-1, -1],
@@ -143,7 +169,7 @@ function findLeastValuableAttacker(
   }
 
   // 5. Queens (along diagonals or orthogonals)
-  for (const [dr, df] of [...DIAG_DIRS, ...ORTHO_DIRS]) {
+  for (const [dr, df] of ALL_DIRS) {
     let r = targetRank + dr;
     let f = targetFile + df;
     while (inBounds(r, f)) {
@@ -175,16 +201,15 @@ function findLeastValuableAttacker(
 }
 
 /**
- * Static Exchange Evaluation (in pawn units) for a specific move played on `fen`.
- * Returns net material gain for the side playing `moveUci`.
+ * Static Exchange Evaluation (in pawn units) operating on a pre-parsed BoardGrid.
+ * Clones the 8x8 pointer grid rather than instantiating chess.js.
  */
-export function staticExchangeEval(fen: string, moveUci: string): number {
+export function staticExchangeEvalFromGrid(sourceGrid: BoardGrid, moveUci: string): number {
   const fromSq = moveUci.slice(0, 2);
   const toSq = moveUci.slice(2, 4);
   const promotion = moveUci.length === 5 ? (moveUci[4] as PieceSymbol) : undefined;
 
-  const chess = new Chess(fen);
-  const grid = buildGrid(chess);
+  const grid = cloneGrid(sourceGrid);
   const from = squareToCoords(fromSq);
   const to = squareToCoords(toSq);
 
@@ -224,7 +249,6 @@ export function staticExchangeEval(fen: string, moveUci: string): number {
     const opponentColor: Color = sideToCapture === 'w' ? 'b' : 'w';
     if (nextAttacker.type === 'k') {
       // King cannot legally capture on `to` if the opponent still attacks `to`
-      // Remove king temporarily to avoid self-blocking, though king is adjacent anyway
       grid[nextAttacker.rank]![nextAttacker.file] = null;
       const defended = hasAnyAttacker(grid, to.rank, to.file, opponentColor);
       if (defended) {
@@ -250,18 +274,28 @@ export function staticExchangeEval(fen: string, moveUci: string): number {
   return gains[0] ?? 0;
 }
 
-export function capturedPieceValue(fenBefore: string, moveUci: string): number {
+/**
+ * Static Exchange Evaluation (in pawn units) for a specific move played on `fen`.
+ * Returns net material gain for the side playing `moveUci`.
+ */
+export function staticExchangeEval(fen: string, moveUci: string): number {
+  return staticExchangeEvalFromGrid(parseFenGrid(fen), moveUci);
+}
+
+export function capturedPieceValueFromGrid(grid: BoardGrid, moveUci: string): number {
   const fromSq = moveUci.slice(0, 2);
   const toSq = moveUci.slice(2, 4);
-  const chess = new Chess(fenBefore);
   const from = squareToCoords(fromSq);
   const to = squareToCoords(toSq);
-  const grid = buildGrid(chess);
   const mover = grid[from.rank]?.[from.file];
   const target = grid[to.rank]?.[to.file];
   if (target) return PIECE_VALUES[target.type];
   if (mover?.type === 'p' && from.file !== to.file) return PIECE_VALUES.p;
   return 0;
+}
+
+export function capturedPieceValue(fenBefore: string, moveUci: string): number {
+  return capturedPieceValueFromGrid(parseFenGrid(fenBefore), moveUci);
 }
 
 /**
@@ -270,16 +304,18 @@ export function capturedPieceValue(fenBefore: string, moveUci: string): number {
 export function computeSacrificeMargin(
   fenBefore: string,
   fenAfter: string,
-  moveUci: string
+  moveUci: string,
+  precomputedAfter?: Chess
 ): number {
   const took = capturedPieceValue(fenBefore, moveUci);
-  const chessAfter = new Chess(fenAfter);
+  const chessAfter = precomputedAfter ?? new Chess(fenAfter);
+  const gridAfter = parseFenGrid(fenAfter);
   const oppCaptures = chessAfter.moves({ verbose: true }).filter((m) => m.isCapture());
 
   let bestOppSee = 0;
   for (const cap of oppCaptures) {
     const oppUci = `${cap.from}${cap.to}${cap.promotion ?? ''}`;
-    const see = staticExchangeEval(fenAfter, oppUci);
+    const see = staticExchangeEvalFromGrid(gridAfter, oppUci);
     if (see > bestOppSee) {
       bestOppSee = see;
     }

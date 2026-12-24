@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import type { UpsertGameInput } from '../db/database';
 import type { SerializedImportHttpClient } from './httpClient';
-import { extractOpeningFromPgn } from './pgnFen';
+import { detectOpeningFromHistory } from './pgnFen';
 
 interface LichessPlayer {
   user?: { name?: unknown; id?: unknown };
@@ -60,10 +60,14 @@ export async function fetchLichessGames(
     if (typeof parsed.id !== 'string' || !parsed.id) continue;
     if (typeof parsed.pgn !== 'string' || parsed.pgn.trim().length === 0) continue;
 
+    let verboseHistory: Array<{ san: string }> = [];
+    let headers: Record<string, string | undefined> = {};
     try {
       const testChess = new Chess();
       testChess.loadPgn(parsed.pgn);
-      if (testChess.history().length === 0) continue;
+      verboseHistory = testChess.history({ verbose: true });
+      if (verboseHistory.length === 0) continue;
+      headers = testChess.getHeaders();
     } catch {
       continue;
     }
@@ -86,15 +90,19 @@ export async function fetchLichessGames(
         ? new Date(parsed.createdAt).toISOString().slice(0, 10)
         : '';
 
-    const localOpening = extractOpeningFromPgn(parsed.pgn);
-    const eco =
-      typeof parsed.opening?.eco === 'string' && parsed.opening.eco
-        ? parsed.opening.eco
-        : localOpening.eco;
-    const opening =
-      typeof parsed.opening?.name === 'string' && parsed.opening.name
-        ? parsed.opening.name
-        : localOpening.opening;
+    const hasApiEco = typeof parsed.opening?.eco === 'string' && parsed.opening.eco.length > 0;
+    const hasApiName = typeof parsed.opening?.name === 'string' && parsed.opening.name.length > 0;
+    let eco = hasApiEco ? (parsed.opening!.eco as string) : '';
+    let opening = hasApiName ? (parsed.opening!.name as string) : '';
+    if (!hasApiEco || !hasApiName) {
+      const startFen =
+        typeof headers.FEN === 'string' && headers.FEN.trim().length > 0
+          ? headers.FEN.trim()
+          : 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+      const localOpening = detectOpeningFromHistory(startFen, verboseHistory, headers);
+      if (!eco) eco = localOpening.eco;
+      if (!opening) opening = localOpening.opening;
+    }
 
     collected.push({
       source: 'lichess',
@@ -106,7 +114,8 @@ export async function fetchLichessGames(
       eco,
       opening,
       playedAt,
-      sourceGameUrl: `https://lichess.org/${parsed.id}`
+      sourceGameUrl: `https://lichess.org/${parsed.id}`,
+      canonicalMovetext: verboseHistory.map((m) => m.san).join(' ')
     });
   }
 

@@ -119,7 +119,9 @@ function TrendChart({
     const obs = new ResizeObserver(([entry]) => {
       if (!entry) return;
       const { width, height } = entry.contentRect;
-      if (width > 0 && height > 0) setSize({ width, height });
+      if (width > 0 && height > 0) {
+        setSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+      }
     });
     obs.observe(el);
     return () => obs.disconnect();
@@ -227,7 +229,7 @@ function TrendChart({
                     fill={isHover ? '#e0f2fe' : strokeColor}
                     stroke="#060911"
                     strokeWidth="1.5"
-                    className="cursor-pointer transition-all"
+                    className="cursor-pointer"
                     onMouseEnter={() => setHoveredIdx(i)}
                     onClick={() => onSelectGame(item.pt.gameId)}
                   />
@@ -260,7 +262,6 @@ function TrendChart({
               <span className="text-zinc-400">({hovered.pt.color})</span>
             </div>
             <div className="truncate text-zinc-400">
-              {hovered.pt.eco ? `${hovered.pt.eco} • ` : ''}
               {hovered.pt.opening}
             </div>
             <div className="mt-0.5 flex items-center justify-between gap-2 text-zinc-500">
@@ -338,8 +339,17 @@ export function StatsView({
     }
   }, [colorFilter, playerSettings.playerAliases, playerSettings.primaryPlayer, timeControlFilter, timeRange]);
 
+  const hasLoadedOnceRef = useRef(false);
   useEffect(() => {
-    void loadSnapshot();
+    if (!hasLoadedOnceRef.current) {
+      hasLoadedOnceRef.current = true;
+      void loadSnapshot();
+      return;
+    }
+    const timer = setTimeout(() => {
+      void loadSnapshot();
+    }, 300);
+    return () => clearTimeout(timer);
   }, [loadSnapshot, reviewRevision]);
 
   const handleSelectPrimary = async (name: string) => {
@@ -1011,9 +1021,6 @@ export function StatsView({
                         className="cursor-pointer transition hover:bg-cyan-500/10"
                       >
                         <td className="py-2 pr-3">
-                          <span className="font-mono text-[10px] text-cyan-300/90">
-                            {o.eco ? `${o.eco} ` : ''}
-                          </span>
                           <span className="text-zinc-200">{o.opening}</span>
                         </td>
                         <td className="px-2 py-2 text-right font-mono text-zinc-200">{o.games}</td>

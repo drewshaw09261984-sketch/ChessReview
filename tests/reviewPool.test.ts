@@ -36,6 +36,7 @@ describe('ReviewPool with real Stockfish 19', () => {
     const run1 = await pool.runReview({
       binaryPath: REAL_STOCKFISH_PATH,
       tasks: parsed.tasks,
+      allMovesUci: parsed.allMovesUci,
       nodes: 50_000,
       threads: 2,
       onProgress: (p) => progressEvents.push(p.percent)
@@ -44,6 +45,7 @@ describe('ReviewPool with real Stockfish 19', () => {
     const run2 = await pool.runReview({
       binaryPath: REAL_STOCKFISH_PATH,
       tasks: parsed.tasks,
+      allMovesUci: parsed.allMovesUci,
       nodes: 50_000,
       threads: 2
     });
@@ -95,6 +97,7 @@ describe('ReviewPool with real Stockfish 19', () => {
     const reviewPromise = pool.runReview({
       binaryPath: REAL_STOCKFISH_PATH,
       tasks: parsed.tasks,
+      allMovesUci: parsed.allMovesUci,
       nodes: 1_000_000,
       threads: 2,
       onProgress: (p) => {
@@ -111,5 +114,61 @@ describe('ReviewPool with real Stockfish 19', () => {
     await new Promise((r) => setTimeout(r, 180));
     expect(liveSnapshots.includes(1)).toBe(true);
     live.dispose();
+  }, 20000);
+
+  it('parsePgnForReview records allMovesUci once and handles stalemate, promotion, and custom FEN', () => {
+    // Stalemate from custom FEN
+    const stalematePgn = `[FEN "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"]\n[Result "1/2-1/2"]\n\n*`;
+    const stalemateParsed = parsePgnForReview(stalematePgn);
+    expect(stalemateParsed.allMovesUci).toEqual([]);
+    expect(stalemateParsed.tasks).toHaveLength(1);
+    expect(stalemateParsed.tasks[0]?.terminal).toEqual({ outcome: 'stalemate', winner: null });
+    expect(stalemateParsed.tasks[0]?.terminalScore).toEqual({ cp: 0 });
+
+    // Promotion + checkmate from custom FEN
+    const promoPgn = `[FEN "6k1/P7/6K1/8/8/8/8/8 w - - 0 1"]\n[Result "1-0"]\n\n1. a8=Q# 1-0`;
+    const promoParsed = parsePgnForReview(promoPgn);
+    expect(promoParsed.allMovesUci).toEqual(['a7a8q']);
+    expect(promoParsed.tasks).toHaveLength(2);
+    expect(promoParsed.tasks[1]?.moveUci).toBe('a7a8q');
+    expect(promoParsed.tasks[1]?.movesSoFar).toBeUndefined();
+    expect(promoParsed.tasks[1]?.terminal).toEqual({ outcome: 'checkmate', winner: 'w' });
+    expect(promoParsed.tasks[1]?.terminalScore).toEqual({ mate: 0 });
+
+    // Normal game omits per-task movesSoFar clones
+    const normalParsed = parsePgnForReview(MEDIUM_PGN);
+    expect(normalParsed.allMovesUci).toHaveLength(10);
+    expect(normalParsed.tasks).toHaveLength(11);
+    for (const task of normalParsed.tasks) {
+      expect(task.movesSoFar).toBeUndefined();
+    }
+  });
+
+  it('reuses warm workers deterministically across runs and disposes cleanly', async () => {
+    const parsed = parsePgnForReview(SHORT_PGN);
+    const completedPlies: number[] = [];
+    const pool = new ReviewPool({ keepWarmMs: 5_000 });
+    try {
+      const first = await pool.runReview({
+        binaryPath: REAL_STOCKFISH_PATH,
+        tasks: parsed.tasks,
+        allMovesUci: parsed.allMovesUci,
+        nodes: 50_000,
+        threads: 2,
+        onPositionComplete: (pos) => completedPlies.push(pos.ply)
+      });
+      const second = await pool.runReview({
+        binaryPath: REAL_STOCKFISH_PATH,
+        tasks: parsed.tasks,
+        allMovesUci: parsed.allMovesUci,
+        nodes: 50_000,
+        threads: 2
+      });
+      expect(completedPlies.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4]);
+      expect(first).toEqual(second);
+    } finally {
+      pool.dispose();
+    }
+    expect(pool.isActive()).toBe(false);
   }, 20000);
 });

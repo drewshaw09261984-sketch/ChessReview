@@ -16,41 +16,29 @@ export function EvalBar({ evalState, orientation }: EvalBarProps) {
       data-testid="eval-bar"
       data-orientation={orientation}
       data-white-pct={whitePct.toFixed(1)}
-      className="relative h-full w-full shrink-0 select-none"
+      className="eval-bar-housing h-full w-full select-none"
     >
-      <div className="absolute top-7 bottom-7 left-1/4 flex w-1/2 flex-col overflow-hidden rounded-md border border-cyan-400/35 bg-[#090e1a] shadow-[0_0_12px_rgba(0,240,255,0.1)]">
-        {orientation === 'white' ? (
-          <>
-            <div className="flex-1 bg-[#111827]" />
-            <motion.div
-              className="w-full bg-gradient-to-t from-slate-100 via-slate-200 to-cyan-100"
-              initial={false}
-              animate={{ height: `${whitePct}%` }}
-              transition={{ type: 'spring', stiffness: 220, damping: 28, mass: 0.8 }}
-            />
-          </>
-        ) : (
-          <>
-            <motion.div
-              className="w-full bg-gradient-to-b from-slate-100 via-slate-200 to-cyan-100"
-              initial={false}
-              animate={{ height: `${whitePct}%` }}
-              transition={{ type: 'spring', stiffness: 220, damping: 28, mass: 0.8 }}
-            />
-            <div className="flex-1 bg-[#111827]" />
-          </>
-        )}
+      <div className="relative h-full w-full overflow-hidden border border-[#020305] bg-[#141922] shadow-[inset_0_0_6px_rgba(0,0,0,0.85)]">
+        <motion.div
+          className={`h-full w-full bg-[#e2e8f0] will-change-transform ${
+            orientation === 'white' ? 'origin-bottom' : 'origin-top'
+          }`}
+          initial={false}
+          animate={{ scaleY: whitePct / 100 }}
+          transition={{ type: 'spring', stiffness: 220, damping: 28, mass: 0.8 }}
+        />
 
-        <div className="pointer-events-none absolute top-1/2 right-0 left-0 h-px bg-cyan-400/50" />
+        <div className="pointer-events-none absolute top-1/2 right-0 left-0 h-px bg-black/35" />
+
+        <span
+          data-testid="eval-bar-label"
+          className={`pointer-events-none absolute inset-x-0 z-10 text-center font-mono text-[7px] font-bold tracking-tighter ${
+            labelAtTop ? 'top-1 text-slate-200' : 'bottom-1 text-[#020305]'
+          }`}
+        >
+          {evalState.label}
+        </span>
       </div>
-      <span
-        data-testid="eval-bar-label"
-        className={`pointer-events-none absolute inset-x-0 z-10 whitespace-nowrap rounded border border-cyan-300/35 bg-[#07111f] px-0.5 text-center font-mono text-[10px] font-bold tracking-tight text-cyan-100 ${
-          labelAtTop ? 'top-1.5' : 'bottom-1.5'
-        }`}
-      >
-        {evalState.label}
-      </span>
     </div>
   );
 }

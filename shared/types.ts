@@ -196,6 +196,7 @@ export interface DiagnosticsState {
   status: EngineStatus;
   engineError: string | null;
   threads: number;
+  maxThreads?: number;
   hashMb: number;
   db: DbStatus | null;
 }
@@ -525,10 +526,23 @@ export type PieceStyleId =
   | 'classic'
   | 'tactical_cyan'
   | 'high_contrast'
+  | 'blingin'
+  | 'catholic'
+  | 'ceramics'
   | 'cyber'
-  | 'poly'
   | 'draco'
+  | 'filagree'
+  | 'geared'
+  | 'glitchy'
   | 'majesty'
+  | 'origami'
+  | 'pixeled'
+  | 'play_doh'
+  | 'poly'
+  | 'seashore'
+  | 'spiked'
+  | 'steam'
+  | 'stenciled'
   | 'toy_story';
 
 export type AppThemeId =
@@ -928,17 +942,32 @@ export function isBoardThemeId(value: unknown): value is BoardThemeId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(BOARD_THEMES, value);
 }
 
+export const PIECE_STYLE_IDS: readonly PieceStyleId[] = [
+  'classic',
+  'tactical_cyan',
+  'high_contrast',
+  'blingin',
+  'catholic',
+  'ceramics',
+  'cyber',
+  'draco',
+  'filagree',
+  'geared',
+  'glitchy',
+  'majesty',
+  'origami',
+  'pixeled',
+  'play_doh',
+  'poly',
+  'seashore',
+  'spiked',
+  'steam',
+  'stenciled',
+  'toy_story'
+];
+
 export function isPieceStyleId(value: unknown): value is PieceStyleId {
-  return (
-    value === 'classic' ||
-    value === 'tactical_cyan' ||
-    value === 'high_contrast' ||
-    value === 'cyber' ||
-    value === 'poly' ||
-    value === 'draco' ||
-    value === 'majesty' ||
-    value === 'toy_story'
-  );
+  return typeof value === 'string' && (PIECE_STYLE_IDS as readonly string[]).includes(value);
 }
 
 export function isAppThemeId(value: unknown): value is AppThemeId {

@@ -1,14 +1,14 @@
-import bestIcon from './assets/best.png';
-import blunderIcon from './assets/blundrer.png';
-import bookIcon from './assets/book.png';
-import brilliantIcon from './assets/brilliant.png';
-import excellentIcon from './assets/excelent.png';
-import goodIcon from './assets/good.png';
-import greatIcon from './assets/great.png';
-import inaccuracyIcon from './assets/inaccuracy.png';
-import missIcon from './assets/miss.png';
-import mistakeIcon from './assets/mistake.png';
-import trickyIcon from './assets/tricky.png';
+import bestIcon from './assets/best.webp';
+import blunderIcon from './assets/blundrer.webp';
+import bookIcon from './assets/book.webp';
+import brilliantIcon from './assets/brilliant.webp';
+import excellentIcon from './assets/excelent.webp';
+import goodIcon from './assets/good.webp';
+import greatIcon from './assets/great.webp';
+import inaccuracyIcon from './assets/inaccuracy.webp';
+import missIcon from './assets/miss.webp';
+import mistakeIcon from './assets/mistake.webp';
+import trickyIcon from './assets/tricky.webp';
 import type { MoveClass } from '../shared/types';
 
 const MOVE_CLASS_ICONS: Record<MoveClass, string> = {

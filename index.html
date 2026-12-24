@@ -3,26 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/png" href="/src/assets/main_logo.png" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
     <title>Chessin</title>
-    <script>
-      (function () {
-        try {
-          var allowed = {
-            'cyan-hud': true,
-            'crimson-tactical': true,
-            'emerald-matrix': true,
-            'royal-amethyst': true,
-            'amber-brass': true,
-            'arctic-white': true
-          };
-          var saved = localStorage.getItem('chessin.appTheme');
-          if (saved && allowed[saved]) {
-            document.documentElement.setAttribute('data-app-theme', saved);
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script src="./theme-init.js"></script>
   </head>
   <body class="antialiased">
     <div id="root"></div>

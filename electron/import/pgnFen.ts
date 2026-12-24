@@ -26,6 +26,32 @@ export type ParsedBulkPasteResult =
       failedCount: number;
     };
 
+export function detectOpeningFromHistory(
+  startFen: string,
+  history: ReadonlyArray<{ san: string }>,
+  headers: Record<string, string | undefined>
+): { eco: string; opening: string } {
+  const headerEco = headers.ECO?.trim();
+  const headerOpening = headers.Opening?.trim();
+  if (headerEco && headerOpening) {
+    return { eco: headerEco, opening: headerOpening };
+  }
+
+  const replay = new Chess(startFen);
+  const fens: string[] = [replay.fen()];
+  const maxPly = Math.min(history.length, 32);
+  for (let i = 0; i < maxPly; i++) {
+    replay.move(history[i]!.san);
+    fens.push(replay.fen());
+  }
+
+  const detected = detectGameOpening(fens);
+  return {
+    eco: headerEco || detected.eco,
+    opening: headerOpening || detected.name
+  };
+}
+
 export function extractOpeningFromPgn(pgn: string): { eco: string; opening: string } {
   const chess = new Chess();
   chess.loadPgn(pgn);
@@ -35,18 +61,7 @@ export function extractOpeningFromPgn(pgn: string): { eco: string; opening: stri
       ? headers.FEN.trim()
       : 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
-  const replay = new Chess(startFen);
-  const fens: string[] = [replay.fen()];
-  for (const move of chess.history({ verbose: true })) {
-    replay.move(move.san);
-    fens.push(replay.fen());
-  }
-
-  const detected = detectGameOpening(fens);
-  return {
-    eco: headers.ECO?.trim() || detected.eco,
-    opening: headers.Opening?.trim() || detected.name
-  };
+  return detectOpeningFromHistory(startFen, chess.history({ verbose: true }), headers);
 }
 
 export function parsePgnOrFenPaste(rawText: string): ParsedPasteResult {
@@ -90,7 +105,8 @@ export function parsePgnOrFenPaste(rawText: string): ParsedPasteResult {
     throw new Error(`Invalid starting FEN in PGN: ${startCheck.error}`);
   }
 
-  const { eco, opening } = extractOpeningFromPgn(trimmed);
+  const { eco, opening } = detectOpeningFromHistory(startCheck.fen, history, headers);
+  const canonicalMovetext = history.map((m) => m.san).join(' ');
   const sourceId = createHash('sha256').update(trimmed).digest('hex').slice(0, 24);
   const sourceGameUrl = extractCanonicalSourceGameUrl(trimmed);
 
@@ -106,7 +122,8 @@ export function parsePgnOrFenPaste(rawText: string): ParsedPasteResult {
       eco,
       opening,
       playedAt: headers.UTCDate?.trim() || headers.Date?.trim() || '',
-      sourceGameUrl
+      sourceGameUrl,
+      canonicalMovetext
     }
   };
 }

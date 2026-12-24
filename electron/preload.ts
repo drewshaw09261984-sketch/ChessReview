@@ -4,6 +4,7 @@ import {
   type AnalyzeRequest,
   type ChessReviewApi,
   type DrillEvaluateRequest,
+  type ReviewCompleteMeta,
   type StartReviewRequest
 } from '../shared/ipc';
 import type {
@@ -56,8 +57,12 @@ const api: ChessReviewApi = {
     };
   },
   onReviewComplete: (listener) => {
-    const handler = (_event: IpcRendererEvent, review: SavedReviewRecord) => {
-      listener(review);
+    const handler = (
+      _event: IpcRendererEvent,
+      review: SavedReviewRecord,
+      meta?: ReviewCompleteMeta
+    ) => {
+      listener(review, meta);
     };
     ipcRenderer.on(IPC_CHANNELS.REVIEW_ON_COMPLETE, handler);
     return () => {
@@ -94,7 +99,8 @@ const api: ChessReviewApi = {
   getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET),
   updateSettings: (next: Partial<AppSettings>) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, next),
   evaluateDrillMove: (request: DrillEvaluateRequest) =>
-    ipcRenderer.invoke(IPC_CHANNELS.DRILL_EVALUATE_MOVE, request)
+    ipcRenderer.invoke(IPC_CHANNELS.DRILL_EVALUATE_MOVE, request),
+  detectOpening: (fens: string[]) => ipcRenderer.invoke(IPC_CHANNELS.OPENING_DETECT, fens)
 };
 
 contextBridge.exposeInMainWorld('chessReview', api);

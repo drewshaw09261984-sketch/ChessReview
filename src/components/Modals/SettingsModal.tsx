@@ -1,21 +1,28 @@
 import { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Chessboard, type ChessboardOptions } from 'react-chessboard';
-import { RotateCcw, Sliders, X } from 'lucide-react';
+import { Activity, RotateCcw, Sliders, X } from 'lucide-react';
 import {
   APP_THEME_IDS,
   APP_THEMES,
   BOARD_THEMES,
   DEFAULT_APPEARANCE_SETTINGS,
   type AppSettings,
+  type AutoReviewQueueStatus,
   type BoardThemeId,
   type PieceStyleId,
   type ReviewPreset
 } from '../../../shared/types';
-import { CUSTOM_PIECE_SETS, PIECE_SET_PREVIEWS } from '../../assets/pieceSets';
+import { usePieceSet, usePieceSetPreviews } from '../../assets/pieceSets';
+import { AutoReviewIndicator } from '../Layout/AutoReviewIndicator';
 
 interface SettingsModalProps {
   settings: AppSettings;
+  maxThreads?: number;
+  autoReviewStatus: AutoReviewQueueStatus | null;
+  onToggleAutoReviewPause: (paused: boolean) => void;
+  onRetryFailedAutoReviews: () => void;
+  onOpenDiagnostics: () => void;
   onUpdate: (next: Partial<AppSettings>) => void;
   onClose: () => void;
 }
@@ -47,36 +54,39 @@ const PIECE_OPTIONS: Array<{
     desc: 'Crisp high-contrast contour',
     vectorGlyphs: ['♔', '♕', '♘', '♚', '♛', '♞']
   },
-  {
-    id: 'cyber',
-    label: 'Cyber',
-    desc: 'Futuristic metallic cyber set'
-  },
-  {
-    id: 'poly',
-    label: 'Poly',
-    desc: 'Faceted low-poly sculpted set'
-  },
-  {
-    id: 'draco',
-    label: 'Draco',
-    desc: 'Dragon-inspired stylized set'
-  },
-  {
-    id: 'majesty',
-    label: 'Majesty',
-    desc: 'Royal regal sculpted set'
-  },
-  {
-    id: 'toy_story',
-    label: 'Toy Story',
-    desc: 'Playful chunky toy piece set'
-  }
+  { id: 'blingin', label: 'Blingin', desc: 'Jeweled luxury piece set' },
+  { id: 'catholic', label: 'Catholic', desc: 'Ornate cathedral piece set' },
+  { id: 'ceramics', label: 'Ceramics', desc: 'Glazed ceramic piece set' },
+  { id: 'cyber', label: 'Cyber', desc: 'Futuristic metallic cyber set' },
+  { id: 'draco', label: 'Draco', desc: 'Dragon-inspired stylized set' },
+  { id: 'filagree', label: 'Filagree', desc: 'Intricate filigree metalwork set' },
+  { id: 'geared', label: 'Geared', desc: 'Mechanical clockwork gear set' },
+  { id: 'glitchy', label: 'Glitchy', desc: 'Digital distortion glitch set' },
+  { id: 'majesty', label: 'Majesty', desc: 'Royal regal sculpted set' },
+  { id: 'origami', label: 'Origami', desc: 'Folded paper origami set' },
+  { id: 'pixeled', label: 'Pixeled', desc: 'Retro pixel art piece set' },
+  { id: 'poly', label: 'Poly', desc: 'Faceted low-poly sculpted set' },
+  { id: 'seashore', label: 'Seashore', desc: 'Coastal ocean-themed set' },
+  { id: 'play_doh', label: 'Play-Doh!', desc: 'Sculpted modeling clay piece set' },
+  { id: 'spiked', label: 'Spiked', desc: 'Sharp spiked armor piece set' },
+  { id: 'steam', label: 'Steam', desc: 'Industrial steampunk piece set' },
+  { id: 'stenciled', label: 'Stenciled', desc: 'Clean stenciled silhouette set' },
+  { id: 'toy_story', label: 'Toy Story', desc: 'Playful chunky toy piece set' }
 ];
 
-export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProps) {
+export function SettingsModal({
+  settings,
+  maxThreads = 16,
+  autoReviewStatus,
+  onToggleAutoReviewPause,
+  onRetryFailedAutoReviews,
+  onOpenDiagnostics,
+  onUpdate,
+  onClose
+}: SettingsModalProps) {
   const themeColors = BOARD_THEMES[settings.boardTheme];
-  const customPieces = CUSTOM_PIECE_SETS[settings.pieceStyle];
+  const customPieces = usePieceSet(settings.pieceStyle)?.renderers;
+  const pieceSetPreviews = usePieceSetPreviews();
   const pieceFilterClass =
     settings.pieceStyle === 'tactical_cyan'
       ? '[&_svg]:drop-shadow-[0_0_4px_rgba(0,240,255,0.45)]'
@@ -210,13 +220,18 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
               </div>
             </div>
 
-            {/* Piece Sets */}
+            {/* Piece Sets (scrollable grid) */}
             <div className="rounded-xl border border-white/10 bg-[#060911]/80 p-3">
-              <div className="mb-2 font-semibold text-zinc-200">Piece Set</div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-semibold text-zinc-200">Piece Set ({PIECE_OPTIONS.length})</span>
+                <span className="text-[10px] text-zinc-400">
+                  {PIECE_OPTIONS.find((p) => p.id === settings.pieceStyle)?.label}
+                </span>
+              </div>
+              <div className="grid max-h-60 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
                 {PIECE_OPTIONS.map((opt) => {
                   const active = settings.pieceStyle === opt.id;
-                  const previews = PIECE_SET_PREVIEWS[opt.id];
+                  const previews = pieceSetPreviews[opt.id];
                   return (
                     <button
                       key={opt.id}
@@ -315,8 +330,8 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
                   data-testid="settings-threads-input"
                   type="range"
                   min={1}
-                  max={16}
-                  value={settings.threads}
+                  max={Math.max(1, maxThreads)}
+                  value={Math.min(settings.threads, Math.max(1, maxThreads))}
                   onChange={(e) => onUpdate({ threads: Number(e.target.value) })}
                   className="w-full"
                   style={{ accentColor: 'var(--app-accent)' }}
@@ -361,6 +376,27 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
                   ))}
                 </div>
               </div>
+            </div>
+
+            {/* Background Review Queue & Diagnostics */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-zinc-200">Auto-Review Progress &amp; Tools</span>
+                <button
+                  type="button"
+                  data-testid="settings-open-diagnostics-btn"
+                  onClick={onOpenDiagnostics}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-[#0b1222] px-2.5 py-1 text-[11px] font-semibold text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-500/15"
+                >
+                  <Activity className="h-3.5 w-3.5" />
+                  Open Diagnostics
+                </button>
+              </div>
+              <AutoReviewIndicator
+                status={autoReviewStatus}
+                onTogglePause={onToggleAutoReviewPause}
+                onRetryFailed={onRetryFailedAutoReviews}
+              />
             </div>
           </div>
 

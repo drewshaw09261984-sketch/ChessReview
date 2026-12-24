@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
-import { uciLineToSan } from '../../../shared/coach';
+import { useMemo, useRef } from 'react';
+import { uciLineToSan, type SanStep } from '../../../shared/coach';
 import type { AnalysisSnapshot } from '../../../shared/types';
 import { formatScore, scoreToWhiteWinProb } from '../../../shared/winProb';
+import { NotchPlate } from '../Layout/StitchChrome';
 
 export interface BoardPreviewPayload {
   fen: string;
@@ -38,14 +39,29 @@ export function TopLinesPanel({
   onHoverPreview,
   onAddVariation
 }: TopLinesPanelProps) {
+  const sanCacheRef = useRef<Map<string, SanStep[]>>(new Map());
+  const sanCacheFenRef = useRef<string>(fen);
+
   const renderedLines = useMemo(() => {
+    if (sanCacheFenRef.current !== fen) {
+      sanCacheFenRef.current = fen;
+      sanCacheRef.current.clear();
+    }
     if (!isSynced || !analysis) return [];
-    return analysis.lines.map((line) => ({
-      line,
-      steps: uciLineToSan(fen, line.pv, 6),
-      winPct: scoreToWhiteWinProb(line.score, analysis.terminal),
-      evalText: formatScore(line.score, analysis.terminal)
-    }));
+    return analysis.lines.map((line) => {
+      const pvKey = line.pv.join(' ');
+      let steps = sanCacheRef.current.get(pvKey);
+      if (!steps) {
+        steps = uciLineToSan(fen, line.pv, 6);
+        sanCacheRef.current.set(pvKey, steps);
+      }
+      return {
+        line,
+        steps,
+        winPct: scoreToWhiteWinProb(line.score, analysis.terminal),
+        evalText: formatScore(line.score, analysis.terminal)
+      };
+    });
   }, [analysis, fen, isSynced]);
 
   return (
@@ -53,107 +69,105 @@ export function TopLinesPanel({
       data-testid="top-lines-panel"
       data-ply={ply}
       data-request-id={requestId}
-      className="min-w-0 rounded-2xl border border-cyan-400/25 bg-[#0b1222]/85 p-3 shadow-[0_0_24px_rgba(0,240,255,0.08)] backdrop-blur-md"
+      className="razor-frame min-w-0"
       onMouseLeave={() => onHoverPreview(null)}
     >
-      <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center border-b border-cyan-400/15 pb-1.5 text-xs">
-        <span className="col-start-2 text-center font-semibold tracking-wider text-cyan-300 uppercase">
-          Live Top 5 Engine Lines
-        </span>
-      </div>
+      <div className="flex flex-col gap-2 px-3 pt-2 pb-3">
+        <div className="flex items-start justify-center">
+          <NotchPlate label="ENGINE LINES" width={184} fontSize={11.5} letterSpacing={2.0} />
+        </div>
 
-      {renderedLines.length === 0 ? (
-        <div className="py-3 text-center text-xs text-zinc-500">
-          {isReviewRunning
-            ? 'Live engine paused during full game review…'
-            : isEngineMissing
-              ? 'Stockfish binary missing — open Diagnostics to select binary.'
-              : 'Calculating lines…'}
-        </div>
-      ) : (
-        <div className="space-y-1">
-          {renderedLines.map(({ line, steps, winPct, evalText }) => {
-            const firstStep = steps[0];
-            return (
-              <div
-                key={line.multipv}
-                data-testid={`top-line-${line.multipv}`}
-                onMouseEnter={() => {
-                  if (firstStep) {
-                    onHoverPreview({
-                      fen: firstStep.fenAfter,
-                      lastMove: {
-                        from: firstStep.uci.slice(0, 2),
-                        to: firstStep.uci.slice(2, 4)
-                      },
-                      label: `Preview #${line.multipv}: ${firstStep.san}`
-                    });
-                  }
-                }}
-                onClick={() => {
-                  if (firstStep) {
-                    onHoverPreview(null);
-                    onAddVariation([firstStep.uci]);
-                  }
-                }}
-                className="flex min-w-0 flex-wrap cursor-pointer items-center gap-2 rounded-md border border-white/5 bg-[#060911]/75 px-2 py-1 text-xs transition hover:border-cyan-400/40 hover:bg-cyan-500/10"
-              >
-                <span className="w-5 shrink-0 font-mono text-[11px] text-cyan-300/75">
-                  #{line.multipv}
-                </span>
-                <span
-                  className={`w-14 shrink-0 rounded px-1.5 py-0.5 text-center font-mono text-[11px] font-bold ${
-                    winPct >= 55
-                      ? 'bg-slate-100 text-slate-900'
-                      : winPct <= 45
-                        ? 'bg-slate-800 text-zinc-100'
-                        : 'bg-slate-600 text-zinc-100'
-                  }`}
+        {renderedLines.length === 0 ? (
+          <div className="py-3 text-center text-xs text-zinc-500">
+            {isReviewRunning
+              ? 'Live engine paused during full game review…'
+              : isEngineMissing
+                ? 'Stockfish binary missing — open Diagnostics to select binary.'
+                : 'Calculating lines…'}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2 px-0.5">
+            {renderedLines.map(({ line, steps, winPct, evalText }) => {
+              const firstStep = steps[0];
+              return (
+                <div
+                  key={line.multipv}
+                  data-testid={`top-line-${line.multipv}`}
+                  onMouseEnter={() => {
+                    if (firstStep) {
+                      onHoverPreview({
+                        fen: firstStep.fenAfter,
+                        lastMove: {
+                          from: firstStep.uci.slice(0, 2),
+                          to: firstStep.uci.slice(2, 4)
+                        },
+                        label: `Preview #${line.multipv}: ${firstStep.san}`
+                      });
+                    }
+                  }}
+                  onClick={() => {
+                    if (firstStep) {
+                      onHoverPreview(null);
+                      onAddVariation([firstStep.uci]);
+                    }
+                  }}
+                  className="stitch-engine-row flex min-w-0 cursor-pointer flex-wrap items-center gap-2 px-2.5 py-1.5 font-mono text-[10.5px]"
                 >
-                  {evalText}
-                </span>
-                <span className="w-16 shrink-0 font-mono text-[10px] text-zinc-400">
-                  d{line.depth} • {formatNodes(line.nodes)}
-                </span>
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 font-mono text-[11px] text-zinc-200">
-                  {steps.length === 0 ? (
-                    <span className="text-zinc-500">(terminal)</span>
-                  ) : (
-                    steps.map((step, idx) => (
-                      <button
-                        key={`${line.multipv}-${idx}-${step.uci}`}
-                        type="button"
-                        onMouseEnter={(e) => {
-                          e.stopPropagation();
-                          onHoverPreview({
-                            fen: step.fenAfter,
-                            lastMove: {
-                              from: step.uci.slice(0, 2),
-                              to: step.uci.slice(2, 4)
-                            },
-                            label: `Preview #${line.multipv}: ${steps
-                              .slice(0, idx + 1)
-                              .map((s) => s.san)
-                              .join(' ')}`
-                          });
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onHoverPreview(null);
-                          onAddVariation(steps.slice(0, idx + 1).map((s) => s.uci));
-                        }}
-                        className="rounded px-1 py-0.5 transition hover:bg-cyan-400/25 hover:text-cyan-100"
-                      >
-                        {step.san}
-                      </button>
-                    ))
-                  )}
+                  <span className="w-5 shrink-0 text-zinc-500">#{line.multipv}</span>
+                  <span
+                    className={`w-14 shrink-0 rounded-[2px] px-1.5 py-0.5 text-center text-[10.5px] font-bold ${
+                      winPct >= 55
+                        ? 'bg-slate-800 text-zinc-100'
+                        : winPct <= 45
+                          ? 'bg-slate-900 text-zinc-300'
+                          : 'bg-slate-800 text-zinc-200'
+                    }`}
+                  >
+                    {evalText}
+                  </span>
+                  <span className="w-16 shrink-0 text-[9.5px] text-zinc-500">
+                    d{line.depth} • {formatNodes(line.nodes)}
+                  </span>
+                  <div className="relative z-[8] flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[10.5px] text-zinc-100">
+                    {steps.length === 0 ? (
+                      <span className="text-zinc-500">(terminal)</span>
+                    ) : (
+                      steps.map((step, idx) => (
+                        <button
+                          key={`${line.multipv}-${idx}-${step.uci}`}
+                          type="button"
+                          onMouseEnter={(e) => {
+                            e.stopPropagation();
+                            onHoverPreview({
+                              fen: step.fenAfter,
+                              lastMove: {
+                                from: step.uci.slice(0, 2),
+                                to: step.uci.slice(2, 4)
+                              },
+                              label: `Preview #${line.multipv}: ${steps
+                                .slice(0, idx + 1)
+                                .map((s) => s.san)
+                                .join(' ')}`
+                            });
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onHoverPreview(null);
+                            onAddVariation(steps.slice(0, idx + 1).map((s) => s.uci));
+                          }}
+                          className="px-1 py-0.5 transition hover:bg-cyan-400/20 hover:text-cyan-200"
+                        >
+                          {step.san}
+                        </button>
+                      ))
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
